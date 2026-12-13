@@ -15,6 +15,7 @@
     { "Name": "MedievalVillageEditor", "Type": "Editor", "LoadingPhase": "PostEngineInit" }
   ],
   "Plugins": [
-    { "Name": "PCG", "Enabled": true }
+    { "Name": "PCG", "Enabled": true },
+    { "Name": "StructUtils", "Enabled": true }
   ]
 }

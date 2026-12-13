@@ -5,7 +5,7 @@
 ## Быстрый старт
 
 1. Скопируйте папку `Plugins/MedievalVillage` в `Plugins/` своего Unreal-проекта. Для проекта с Blueprint-контентом, но без C++-модуля, сначала добавьте C++-класс; см. [установку](docs/INSTALLATION.md).
-2. Включите `Medieval Village PCG` в **Edit → Plugins**; зависимость `PCG` должна быть включена. Перезапустите редактор.
+2. Включите `Medieval Village PCG` в **Edit → Plugins**; встроенные зависимости `PCG` и `StructUtils` должны быть включены. Перезапустите редактор.
 3. После открытия редактора и загрузки уровня дождитесь автоматического создания ассетов. Если они не появились, выполните в консоли `Village.CreateAssets` и проверьте **Output Log**.
 4. В Content Browser откройте `All → Content → MedievalVillage` (путь `/Game/MedievalVillage`) и перетащите `BP_MedievalVillage` на уровень.
 5. В **Details → Village** выберите `Settlement Format`, `Seed`, количество домов; при необходимости нажмите **Generate Village**. Для замены примитивов используйте категории **Meshes** и **City Meshes**.
