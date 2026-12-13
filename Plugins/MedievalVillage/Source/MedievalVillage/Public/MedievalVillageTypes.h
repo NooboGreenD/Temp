@@ -29,5 +29,21 @@ enum class EVillageSettlementFormat : uint8
     CityHarbor = 19 UMETA(DisplayName = "City | Harbor / two levels"),
     CityShrineRing = 20 UMETA(DisplayName = "City | Shrine ring / sixteen chapels"),
     TownDunes = 21 UMETA(DisplayName = "Town | Dunes / ring galleries"),
-    TownMushroom = 22 UMETA(DisplayName = "Town | Lowlands / mushroom ring")
+    TownMushroom = 22 UMETA(DisplayName = "Town | Lowlands / Echo village"),
+    TownKapishcheRing = 23 UMETA(DisplayName = "Town | Ember Shrine / pilgrim ring"),
+    TownKapishcheCamps = 24 UMETA(DisplayName = "Town | Ember Shrine / three camps"),
+    TownDunesCaravan = 25 UMETA(DisplayName = "Town | Dunes / caravanserai"),
+    TownLowlandsBoiling = 26 UMETA(DisplayName = "Town | Lowlands / boiling works"),
+    TownBaronyCastle = 27 UMETA(DisplayName = "Town | Barony / castle and posad"),
+    TownBaronyCove = 28 UMETA(DisplayName = "Town | Barony / pirate cove"),
+    TownSteppeRing = 29 UMETA(DisplayName = "Town | Steppe / kopna ring"),
+    VillageSteppeFort = 30 UMETA(DisplayName = "Village | Steppe / fortress station"),
+    VillageMarshPump = 31 UMETA(DisplayName = "Village | Marsh / pump station"),
+    CityOkoCathedral = 32 UMETA(DisplayName = "City | Oko / cathedral islands"),
+    CityCrossingDyuker = 33 UMETA(DisplayName = "City | Crossing / dyuker customs"),
+    TownCrossingFerry = 34 UMETA(DisplayName = "Town | Crossing / five-island ferry chain"),
+    CityCapitalVertical = 35 UMETA(DisplayName = "City | Valt / vertical capital"),
+    TownGovernorate = 36 UMETA(DisplayName = "Town | Governorate / parade grid"),
+    CityGovernorateFactory = 37 UMETA(DisplayName = "City | Governorate / factory and quarry"),
+    VillageSteppeMill = 38 UMETA(DisplayName = "Village | Steppe / mill hamlet")
 };
