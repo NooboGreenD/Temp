@@ -61,6 +61,9 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (ClampMin = "80", ClampMax = "600", UIMin = "80", UIMax = "600", Units = "cm"))
     float StreetWidth = 180.0f;
 
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1", Tooltip = "0 gives exact plot positions; 1 adds bounded deterministic variation without moving infrastructure."))
+    float LayoutJitter = 1.0f;
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Scale", meta = (ClampMin = "0.5", ClampMax = "2", UIMin = "0.5", UIMax = "2", Tooltip = "Scales houses; large houses are automatically reduced if the ring would overlap."))
     float HouseScale = 1.0f;
 
@@ -207,6 +210,25 @@ public:
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Terrace platform", Tooltip = "Terrace platform; default 100 cm cube."))
     TSoftObjectPtr<UStaticMesh> TerraceMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Station (whole)", Tooltip = "Ground pivot; replaces the station body and canopy; 420 x 280 x 360 cm."))
+    TSoftObjectPtr<UStaticMesh> StationMesh;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Crane / lift (whole)", Tooltip = "Ground pivot; replaces the crane body and boom; variable height."))
+    TSoftObjectPtr<UStaticMesh> CraneMesh;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Kiln / pump (whole)", Tooltip = "Ground pivot; replaces the kiln body and chimney; 260 x 220 x 400 cm."))
+    TSoftObjectPtr<UStaticMesh> KilnMesh;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Signal mast (whole)", Tooltip = "Ground pivot; replaces the mast primitive; variable height."))
+    TSoftObjectPtr<UStaticMesh> MastMesh;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Fire redoubt (whole)", Tooltip = "Ground pivot; replaces the fire redoubt; 420 x 420 x 400 cm."))
+    TSoftObjectPtr<UStaticMesh> FireRedoubtMesh;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Spire / cathedral (whole)", Tooltip = "Ground pivot; replaces the spire and details; variable height."))
+    TSoftObjectPtr<UStaticMesh> SpireMesh;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Mill tower (whole)", Tooltip = "Ground pivot; replaces the mill and blades; 340 x 340 x 6000 cm for a steppe mill."))
+    TSoftObjectPtr<UStaticMesh> MillMesh;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Mine / quarry (whole)", Tooltip = "Ground pivot; replaces the mine structure; variable dimensions."))
+    TSoftObjectPtr<UStaticMesh> MineMesh;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Hospital (whole)", Tooltip = "Ground pivot; replaces the hospital hall; 650 x 260 x 450 cm."))
+    TSoftObjectPtr<UStaticMesh> HospitalMesh;
 
     UFUNCTION(BlueprintCallable, CallInEditor, Category = "Village|Generation", meta = (DisplayName = "Generate Village", Tooltip = "Generate or regenerate the village. Re-enables automatic generation after Clear."))
     void GenerateVillage();

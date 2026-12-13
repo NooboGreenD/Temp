@@ -89,6 +89,7 @@ namespace
             {P::DistrictCount, EPropertyBagPropertyType::Int32},
             {P::CityFloors, EPropertyBagPropertyType::Int32},
             {P::StreetWidth, EPropertyBagPropertyType::Float},
+            {P::LayoutJitter, EPropertyBagPropertyType::Float},
             {P::HouseScale, EPropertyBagPropertyType::Float},
             {P::TreeScale, EPropertyBagPropertyType::Float},
             {P::TowerScale, EPropertyBagPropertyType::Float},
@@ -137,7 +138,16 @@ namespace
             {P::MarketStallMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
             {P::VeinMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
             {P::CanalBankMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
-            {P::TerraceMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()}
+            {P::TerraceMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::StationMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::CraneMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::KilnMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::MastMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::FireRedoubtMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::SpireMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::MillMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::MineMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::HospitalMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()}
         };
         return GraphParameters;
     }
@@ -288,6 +298,7 @@ namespace
         bOk &= SetDefault(Graph, P::DistrictCount, int32(0));
         bOk &= SetDefault(Graph, P::CityFloors, int32(3));
         bOk &= SetDefault(Graph, P::StreetWidth, 180.0f);
+        bOk &= SetDefault(Graph, P::LayoutJitter, 1.0f);
         bOk &= SetDefault(Graph, P::HouseScale, 1.0f);
         bOk &= SetDefault(Graph, P::TreeScale, 1.0f);
         bOk &= SetDefault(Graph, P::TowerScale, 1.0f);
@@ -307,34 +318,26 @@ namespace
         return bOk;
     }
 
-    bool Connect(UPCGGraph* Graph, UPCGNode* From, FName FromLabel, UPCGNode* To, FName ToLabel)
+    bool HasConnection(UPCGNode* From, FName FromLabel, UPCGNode* To, FName ToLabel)
     {
-        if (!Graph || !From || !To)
-        {
-            return false;
-        }
+        if (!From || !To) return false;
         UPCGPin* FromPin = From->GetOutputPin(FromLabel);
         UPCGPin* ToPin = To->GetInputPin(ToLabel);
-        if (!FromPin || !ToPin)
-        {
-            return false;
-        }
+        if (!FromPin || !ToPin) return false;
         for (const UPCGEdge* Edge : FromPin->Edges)
         {
-            if (Edge && Edge->GetOtherPin(FromPin) == ToPin)
-            {
-                return true;
-            }
-        }
-        Graph->AddLabeledEdge(From, FromLabel, To, ToLabel);
-        for (const UPCGEdge* Edge : FromPin->Edges)
-        {
-            if (Edge && Edge->GetOtherPin(FromPin) == ToPin)
-            {
-                return true;
-            }
+            if (Edge && Edge->GetOtherPin(FromPin) == ToPin) return true;
         }
         return false;
+    }
+
+    bool Connect(UPCGGraph* Graph, UPCGNode* From, FName FromLabel, UPCGNode* To, FName ToLabel)
+    {
+        if (!Graph || !From || !To) return false;
+        if (HasConnection(From, FromLabel, To, ToLabel)) return true;
+        if (!From->GetOutputPin(FromLabel) || !To->GetInputPin(ToLabel)) return false;
+        Graph->AddLabeledEdge(From, FromLabel, To, ToLabel);
+        return HasConnection(From, FromLabel, To, ToLabel);
     }
 
     UPCGNode* FindNodeBySettings(UPCGGraph* Graph, UClass* SettingsClass)
@@ -365,6 +368,84 @@ namespace
             }
         }
         return nullptr;
+    }
+
+    bool IsUpgradeParameter(const FName Name)
+    {
+        return Name == P::LayoutJitter || Name == P::StationMesh || Name == P::CraneMesh || Name == P::KilnMesh ||
+            Name == P::MastMesh || Name == P::FireRedoubtMesh || Name == P::SpireMesh || Name == P::MillMesh ||
+            Name == P::MineMesh || Name == P::HospitalMesh;
+    }
+
+    bool GraphHasRequiredParameters(UPCGGraph* Graph)
+    {
+        if (!Graph) return false;
+        if (!Graph->GetUserParametersStruct()) return true; // Do not change an unrelated graph at the project path.
+        UPCGNode* LayoutNode = FindNodeBySettings(Graph, UPCGMedievalVillageSettings::StaticClass());
+        if (!LayoutNode) return true;
+        for (const FGraphParameter& Param : GetGraphParameters())
+        {
+            if (!IsUpgradeParameter(Param.Name)) continue;
+            if (!Graph->GetUserParametersStruct()->FindPropertyDescByName(Param.Name)) return false;
+            UPCGNode* Getter = FindGetter(Graph, Param.Name);
+            if (!Getter || !HasConnection(Getter, Param.Name, LayoutNode, Param.Name)) return false;
+        }
+        return true;
+    }
+
+    bool UpgradeGraph(UPCGGraph* Graph)
+    {
+        if (!Graph || GraphHasRequiredParameters(Graph)) return Graph != nullptr;
+        UPCGNode* LayoutNode = FindNodeBySettings(Graph, UPCGMedievalVillageSettings::StaticClass());
+        if (!LayoutNode) return true; // Do not mutate a user graph that does not contain this plugin's layout.
+        if (Graph->GetOutermost()->IsDirty())
+        {
+            UE_LOG(LogMedievalVillageAssets, Warning, TEXT("The standard village graph has unsaved changes; save it before adding new parameters."));
+            return false;
+        }
+
+        TArray<FPropertyBagPropertyDesc> Missing;
+        for (const FGraphParameter& Param : GetGraphParameters())
+        {
+            if (IsUpgradeParameter(Param.Name) && !Graph->GetUserParametersStruct()->FindPropertyDescByName(Param.Name))
+            {
+                FPropertyBagPropertyDesc& Desc = Missing.Emplace_GetRef(Param.Name, Param.Type, Param.TypeObject);
+                Desc.ID = FGuid::NewGuid();
+            }
+        }
+        Graph->Modify();
+        if (!Missing.IsEmpty() && Graph->AddUserParameters(Missing) != EPropertyBagAlterationResult::Success) return false;
+
+        bool bOk = true;
+        for (int32 Index = 0; Index < GetGraphParameters().Num(); ++Index)
+        {
+            const FGraphParameter& Param = GetGraphParameters()[Index];
+            if (!IsUpgradeParameter(Param.Name)) continue;
+            const FPropertyBagPropertyDesc* Desc = Graph->GetUserParametersStruct()->FindPropertyDescByName(Param.Name);
+            if (!Desc || !Desc->ID.IsValid()) { bOk = false; continue; }
+            if (Missing.ContainsByPredicate([&Param](const FPropertyBagPropertyDesc& Entry) { return Entry.Name == Param.Name; }))
+            {
+                if (Param.Name == P::LayoutJitter) bOk &= SetDefault(Graph, Param.Name, 1.0f);
+                else bOk &= SetDefault(Graph, Param.Name, FSoftObjectPath{});
+            }
+
+            UPCGNode* GetterNode = FindGetter(Graph, Param.Name);
+            UPCGUserParameterGetSettings* Getter = nullptr;
+            const bool bNewGetter = !GetterNode;
+            if (bNewGetter) GetterNode = Graph->AddNodeOfType(Getter);
+            if (!GetterNode || !(Getter = Cast<UPCGUserParameterGetSettings>(GetterNode->GetSettings()))) { bOk = false; continue; }
+            Getter->PropertyName = Param.Name;
+            Getter->PropertyGuid = Desc->ID;
+            Getter->bSanitizeOutputAttributeName = true;
+            if (bNewGetter)
+            {
+                if (Param.Name == P::LayoutJitter) GetterNode->SetNodePosition(320, -500);
+                else GetterNode->SetNodePosition(-560 + (Index / 16) * 220, -500 + (Index % 16) * 75);
+            }
+            GetterNode->SetSettingsInterface(Getter, true);
+            bOk &= Connect(Graph, GetterNode, Param.Name, LayoutNode, Param.Name);
+        }
+        return bOk && SaveAsset(Graph);
     }
 
     bool ConfigureGraph(UPCGGraph* Graph)
@@ -550,7 +631,12 @@ bool FMedievalVillageAssetBuilder::HasProjectAssets()
     {
         if (!Exists(Spec.Path)) return false;
     }
-    return Exists(P::GraphObject) && Exists(P::BlueprintObject);
+    if (!Exists(P::GraphObject) || !Exists(P::BlueprintObject)) return false;
+    const FSoftObjectPath Path(P::GraphObject);
+    UPCGGraph* Graph = FindObject<UPCGGraph>(nullptr, *Path.ToString());
+    if (!Graph) Graph = LoadObject<UPCGGraph>(nullptr, *Path.ToString());
+    if (!Graph) return false;
+    return GraphHasRequiredParameters(Graph) || !FindNodeBySettings(Graph, UPCGMedievalVillageSettings::StaticClass());
 }
 
 bool FMedievalVillageAssetBuilder::CreateAssets(bool bVerbose)
@@ -587,6 +673,7 @@ bool FMedievalVillageAssetBuilder::CreateAssets(bool bVerbose)
     {
         UPCGGraph* Graph = EnsureAsset<UPCGGraph>(P::GraphObject, &ConfigureGraph);
         bOk &= Graph != nullptr;
+        if (Graph) bOk &= UpgradeGraph(Graph);
         if (Graph)
         {
             bOk &= EnsureBlueprint() != nullptr;

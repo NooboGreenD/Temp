@@ -65,12 +65,22 @@ namespace
         Out.DistrictCount = Actor.DistrictCount;
         Out.CityFloors = Actor.CityFloors;
         Out.StreetWidth = Actor.StreetWidth;
+        Out.LayoutJitter = Actor.LayoutJitter;
         Out.bCityWalls = Actor.bIncludeCityWalls;
         Out.bCityLandmarks = Actor.bIncludeCityLandmarks;
         Out.bWater = Actor.bIncludeWater;
         Out.bRail = Actor.bIncludeRail;
         Out.bVeins = Actor.bIncludeVeins;
         Out.bLandmarkWhole = !Actor.LandmarkMesh.IsNull();
+        Out.bStationWhole = !Actor.StationMesh.IsNull();
+        Out.bCraneWhole = !Actor.CraneMesh.IsNull();
+        Out.bKilnWhole = !Actor.KilnMesh.IsNull();
+        Out.bMastWhole = !Actor.MastMesh.IsNull();
+        Out.bFireRedoubtWhole = !Actor.FireRedoubtMesh.IsNull();
+        Out.bSpireWhole = !Actor.SpireMesh.IsNull();
+        Out.bMillWhole = !Actor.MillMesh.IsNull();
+        Out.bMineWhole = !Actor.MineMesh.IsNull();
+        Out.bHospitalWhole = !Actor.HospitalMesh.IsNull();
         return MedievalVillage::Layout::Sanitize(Out);
     }
 
@@ -238,6 +248,7 @@ bool AMedievalVillageActor::ConfigurePCG()
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::DistrictCount, Safe.DistrictCount);
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::CityFloors, Safe.CityFloors);
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::StreetWidth, Safe.StreetWidth);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::LayoutJitter, Safe.LayoutJitter);
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::IncludeCityWalls, bIncludeCityWalls);
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::IncludeCityLandmarks, bIncludeCityLandmarks);
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::IncludeWater, bIncludeWater);
@@ -282,6 +293,15 @@ bool AMedievalVillageActor::ConfigurePCG()
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::VeinMesh, VeinMesh.ToSoftObjectPath());
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::CanalBankMesh, CanalBankMesh.ToSoftObjectPath());
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::TerraceMesh, TerraceMesh.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::StationMesh, StationMesh.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::CraneMesh, CraneMesh.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::KilnMesh, KilnMesh.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::MastMesh, MastMesh.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::FireRedoubtMesh, FireRedoubtMesh.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::SpireMesh, SpireMesh.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::MillMesh, MillMesh.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::MineMesh, MineMesh.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::HospitalMesh, HospitalMesh.ToSoftObjectPath());
 
     return true;
 }
@@ -298,6 +318,18 @@ void AMedievalVillageActor::UpdateBounds()
     float Height = FMath::Max(450.0f, 850.0f * Safe.TowerScale);
     Height = FMath::Max(Height, (400.0f + static_cast<float>(MedievalVillage::Layout::FloorsFor(Safe) - 1) * 265.0f) * Safe.HouseScale + 150.0f);
     if (Safe.Format == MedievalVillage::Layout::EFormat::CityTerraces) Height += 180.0f * static_cast<float>(FMath::Max(0, Safe.DistrictCount - 1));
+    if (Safe.Format == MedievalVillage::Layout::EFormat::CityCapitalVertical) Height += 180.0f * static_cast<float>(MedievalVillage::Layout::CapitalTiers(Safe.DistrictCount) - 1);
+    if (Safe.Format == MedievalVillage::Layout::EFormat::CityHarbor) Height += 240.0f;
+    if (Safe.Format == MedievalVillage::Layout::EFormat::VillageMarsh) Height += 140.0f;
+    if (Safe.bCityLandmarks)
+    {
+        if (Safe.Format == MedievalVillage::Layout::EFormat::TownKapishcheRing || Safe.Format == MedievalVillage::Layout::EFormat::TownKapishcheCamps) Height = FMath::Max(Height, 15000.0f);
+        if (Safe.Format == MedievalVillage::Layout::EFormat::CityOkoCathedral) Height = FMath::Max(Height, 6000.0f);
+        if (Safe.Format == MedievalVillage::Layout::EFormat::CityCapital || Safe.Format == MedievalVillage::Layout::EFormat::CityConcentric) Height = FMath::Max(Height, 12000.0f);
+        if (Safe.Format == MedievalVillage::Layout::EFormat::CityCapitalVertical) Height = FMath::Max(Height, 9000.0f + 180.0f * static_cast<float>(MedievalVillage::Layout::CapitalTiers(Safe.DistrictCount) - 1));
+        if (Safe.Format == MedievalVillage::Layout::EFormat::TownSteppeRing || Safe.Format == MedievalVillage::Layout::EFormat::VillageSteppeMill) Height = FMath::Max(Height, 6000.0f);
+        if (Safe.Format == MedievalVillage::Layout::EFormat::CityHarbor || Safe.Format == MedievalVillage::Layout::EFormat::CityCanal || Safe.Format == MedievalVillage::Layout::EFormat::CityIslands) Height = FMath::Max(Height, 3500.0f);
+    }
     VillageBounds->SetBoxExtent(FVector(Radius, Radius, Height), false);
 }
 

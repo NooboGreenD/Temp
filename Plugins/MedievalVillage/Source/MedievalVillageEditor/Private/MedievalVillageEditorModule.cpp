@@ -21,7 +21,7 @@ public:
     {
         Command = IConsoleManager::Get().RegisterConsoleCommand(
             TEXT("Village.CreateAssets"),
-            TEXT("Create missing Medieval Village project assets (materials, PCG graph and Blueprint Actor). Existing assets are never overwritten."),
+            TEXT("Create missing Medieval Village project assets (materials, PCG graph and Blueprint Actor). Existing assets are preserved; missing parameters are added to the standard graph."),
             FConsoleCommandDelegate::CreateStatic(&CreateVillageAssets), ECVF_Default);
 
         EditorInitializedHandle = FEditorDelegates::OnEditorInitialized.AddRaw(this, &FMedievalVillageEditorModule::OnEditorInitialized);

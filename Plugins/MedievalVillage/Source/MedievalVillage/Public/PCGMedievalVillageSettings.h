@@ -38,6 +38,9 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (PCG_Overridable, ClampMin = "80", ClampMax = "600", UIMin = "80", UIMax = "600", Units = "cm"))
     float StreetWidth = 180.0f;
 
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (PCG_Overridable, ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
+    float LayoutJitter = 1.0f;
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Scale", meta = (PCG_Overridable, ClampMin = "0.5", ClampMax = "2", UIMin = "0.5", UIMax = "2"))
     float HouseScale = 1.0f;
 
@@ -184,6 +187,25 @@ public:
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (PCG_Overridable))
     TSoftObjectPtr<UStaticMesh> TerraceMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (PCG_Overridable))
+    TSoftObjectPtr<UStaticMesh> StationMesh;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (PCG_Overridable))
+    TSoftObjectPtr<UStaticMesh> CraneMesh;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (PCG_Overridable))
+    TSoftObjectPtr<UStaticMesh> KilnMesh;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (PCG_Overridable))
+    TSoftObjectPtr<UStaticMesh> MastMesh;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (PCG_Overridable))
+    TSoftObjectPtr<UStaticMesh> FireRedoubtMesh;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (PCG_Overridable))
+    TSoftObjectPtr<UStaticMesh> SpireMesh;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (PCG_Overridable))
+    TSoftObjectPtr<UStaticMesh> MillMesh;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (PCG_Overridable))
+    TSoftObjectPtr<UStaticMesh> MineMesh;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (PCG_Overridable))
+    TSoftObjectPtr<UStaticMesh> HospitalMesh;
 
     UPROPERTY(EditAnywhere, Category = "Village|Defaults", meta = (DisplayName = "Cube (default)"))
     TSoftObjectPtr<UStaticMesh> DefaultCubeMesh;

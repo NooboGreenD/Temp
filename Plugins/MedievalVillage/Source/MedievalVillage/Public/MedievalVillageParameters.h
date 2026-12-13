@@ -8,6 +8,7 @@ namespace MedievalVillage::Parameters
     inline const FName DistrictCount = TEXT("DistrictCount");
     inline const FName CityFloors = TEXT("CityFloors");
     inline const FName StreetWidth = TEXT("StreetWidth");
+    inline const FName LayoutJitter = TEXT("LayoutJitter");
     inline const FName IncludeCityWalls = TEXT("IncludeCityWalls");
     inline const FName IncludeCityLandmarks = TEXT("IncludeCityLandmarks");
     inline const FName IncludeWater = TEXT("IncludeWater");
@@ -61,6 +62,15 @@ namespace MedievalVillage::Parameters
     inline const FName VeinMesh = TEXT("VeinMesh");
     inline const FName CanalBankMesh = TEXT("CanalBankMesh");
     inline const FName TerraceMesh = TEXT("TerraceMesh");
+    inline const FName StationMesh = TEXT("StationMesh");
+    inline const FName CraneMesh = TEXT("CraneMesh");
+    inline const FName KilnMesh = TEXT("KilnMesh");
+    inline const FName MastMesh = TEXT("MastMesh");
+    inline const FName FireRedoubtMesh = TEXT("FireRedoubtMesh");
+    inline const FName SpireMesh = TEXT("SpireMesh");
+    inline const FName MillMesh = TEXT("MillMesh");
+    inline const FName MineMesh = TEXT("MineMesh");
+    inline const FName HospitalMesh = TEXT("HospitalMesh");
 
     inline const FName MeshAttribute = TEXT("Mesh");
     inline const FName MaterialAttribute = TEXT("Material");

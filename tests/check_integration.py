@@ -64,11 +64,15 @@ def main():
     kernel = read(PUBLIC / "MedievalVillageLayout.h")
     types = read(PUBLIC / "MedievalVillageTypes.h")
     pairs = format_pairs(kernel)
-    check(len(pairs) == 23, "23 standalone formats")
+    check(len(pairs) == 39, "39 standalone formats")
     check(pairs == reflected_pairs(types), "reflected and standalone format order matches")
-    check([int(index) for _, index in pairs] == list(range(23)), "format indices are contiguous and stable")
+    check([int(index) for _, index in pairs] == list(range(39)), "format indices are contiguous and stable")
     check("#include <cmath>" in kernel and "#include \"CoreMinimal.h\"" not in kernel, "standalone kernel is engine-independent")
     check("EFormat::TownDunes" in kernel and "EFormat::TownMushroom" in kernel, "additional town formats exist")
+    canonical = read(PUBLIC / "MedievalVillageCanonical.h")
+    check("#include \"MedievalVillageCanonical.h\"" in kernel and "BuildCanonicalFeatures" in kernel and "BuildCanonicalFeatures" in canonical, "format-specific infrastructure is included")
+    for name in ("TownKapishcheRing", "TownKapishcheCamps", "TownDunesCaravan", "TownLowlandsBoiling", "TownBaronyCastle", "TownBaronyCove", "TownSteppeRing", "VillageSteppeFort", "VillageMarshPump", "CityOkoCathedral", "CityCrossingDyuker", "TownCrossingFerry", "CityCapitalVertical", "TownGovernorate", "CityGovernorateFactory", "VillageSteppeMill"):
+        check(f"EFormat::{name}" in canonical or name == "VillageSteppeMill" and "EFormat::VillageSteppeMill" in canonical, f"canonical format missing: {name}")
 
     params = read(PUBLIC / "MedievalVillageParameters.h")
     actor = read(PUBLIC / "MedievalVillageActor.h")
@@ -80,7 +84,7 @@ def main():
     param_list = builder_params(builder)
     graph_params = {name for name, _ in param_list}
     all_names = declared(params)
-    check(len(param_list) == 56 and len(graph_params) == 56, "56 unique graph parameters")
+    check(len(param_list) == 66 and len(graph_params) == 66, "66 unique graph parameters")
     check(graph_params == forwarded(actor_cpp), "Actor forwards exactly the graph parameter set")
     check(graph_params <= all_names, "all graph parameters are named in the shared header")
     for name, kind in param_list:
@@ -99,9 +103,19 @@ def main():
             check(re.search(r"bool\s+" + name + r"\b", settings), f"boolean PCG property missing: {name}")
         elif kind == "Enum":
             check(name == "SettlementFormat", "only the format should be an enum")
-    check(len([1 for _, kind in param_list if kind == "SoftObject"]) == 30, "30 optional mesh parameters")
+    check(len([1 for _, kind in param_list if kind == "SoftObject"]) == 39, "39 optional mesh parameters")
     check(len([1 for _, kind in param_list if kind == "Bool"]) == 14, "14 feature flags")
     check("SetGraphParameter(Name, static_cast<uint64>(Value), StaticEnum<EVillageSettlementFormat>())" in actor_cpp, "enum is forwarded using the UE 5.8 explicit enum API")
+    check("Out.LayoutJitter = Actor.LayoutJitter" in actor_cpp and "Out.LayoutJitter = S.LayoutJitter" in element, "jitter is forwarded to both Actor and PCG")
+    for name in ("Station", "Crane", "Kiln", "Mast", "FireRedoubt", "Spire", "Mill", "Mine", "Hospital"):
+        check(f"Out.b{name}Whole = !Actor.{name}Mesh.IsNull()" in actor_cpp and f"Out.b{name}Whole = !S.{name}Mesh.IsNull()" in element, f"whole mesh flag missing: {name}")
+    roles = re.findall(r"case ERole::(\w+):", kernel)
+    mesh_roles = set(re.findall(r"case ERole::(\w+):", element.split("FSoftObjectPath ResolveMaterial", 1)[0]))
+    material_roles = set(re.findall(r"case ERole::(\w+):", element.split("FSoftObjectPath ResolveMaterial", 1)[1].split("MedievalVillage::Layout::FSettings ToLayoutSettings", 1)[0]))
+    check(len(roles) == len(set(roles)) and set(roles) - {"Count"} <= mesh_roles, "all standalone roles resolve to a mesh")
+    check(set(roles) - {"Count", "House", "Tower", "Well", "Tree", "Fence"} <= material_roles, "all fallback roles have an explicit material")
+    for token in ("UpgradeGraph", "GraphHasRequiredParameters", "IsUpgradeParameter", "AddUserParameters(Missing)", "SaveAsset(Graph)", "GetOutermost()->IsDirty()", "HasConnection(Getter, Param.Name, LayoutNode, Param.Name)", "if (bNewGetter)"):
+        check(token in builder, f"additive graph migration missing: {token}")
 
     for name in ("MeshAttribute", "MaterialAttribute", "RoleAttribute", "ItemSeedAttribute", "DistrictAttribute"):
         check(name in all_names and f"MedievalVillage::Parameters::{name}" in element, f"output attribute missing: {name}")
@@ -133,7 +147,7 @@ def main():
     for path in tracked:
         original = subprocess.check_output(["git", "show", f"HEAD:{path}"], cwd=ROOT)
         check((ROOT / path).read_bytes() == original, f"original PNG changed: {path}")
-    print("Integration contract: 23 formats, 56 parameters, 11 materials, 10 unchanged PNGs; OK")
+    print("Integration contract: 39 formats, 66 parameters, 39 meshes, 11 materials, 10 unchanged PNGs; OK")
 
 
 if __name__ == "__main__":
