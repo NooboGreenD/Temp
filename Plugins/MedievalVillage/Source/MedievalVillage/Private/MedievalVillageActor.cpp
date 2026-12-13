@@ -2,6 +2,8 @@
 
 #include "MedievalVillageLayout.h"
 #include "MedievalVillageParameters.h"
+#include "MedievalVillageTerrain.h"
+#include "Components/SplineComponent.h"
 #include "Components/BoxComponent.h"
 #include "Engine/World.h"
 #include "Misc/CoreMisc.h"
@@ -26,6 +28,15 @@ namespace
         }
 
         return Graph->SetGraphParameter(Name, Value) == EPropertyBagResult::Success;
+    }
+
+    template <typename TEnum>
+    bool SetEnvironmentEnum(UPCGGraphInstance* Graph, const FName Name, TEnum Value)
+    {
+        if (!Graph || !Graph->GetUserParametersStruct() || !Graph->GetUserParametersStruct()->FindPropertyDescByName(Name)) return false;
+        const auto Current = Graph->GetUserParametersStruct()->GetValueEnum<TEnum>(Name);
+        if (!Current.HasError() && Current.GetValue() == Value) return true;
+        return Graph->SetGraphParameter(Name, static_cast<uint64>(Value), StaticEnum<TEnum>()) == EPropertyBagResult::Success;
     }
 
     bool SetFormatParameter(UPCGGraphInstance* Graph, const FName Name, EVillageSettlementFormat Value)
@@ -81,7 +92,83 @@ namespace
         Out.bMillWhole = !Actor.MillMesh.IsNull();
         Out.bMineWhole = !Actor.MineMesh.IsNull();
         Out.bHospitalWhole = !Actor.HospitalMesh.IsNull();
+        Out.bUseStreetSplines = Actor.bUseStreetSplines;
+        Out.bUseStreetSpline2 = Actor.bUseStreetSpline2;
+        Out.bUseStreetSpline3 = Actor.bUseStreetSpline3;
+        Out.bUseStreamSpline = Actor.bUseStreamSpline;
+        Out.bReplaceProceduralRoads = Actor.bReplaceProceduralRoads;
+        Out.bReplaceProceduralWater = Actor.bReplaceProceduralWater;
+        Out.bStreamBridges = Actor.bStreamBridges;
+        Out.bHistoricalLayout = Actor.bHistoricalLayout;
+        Out.bAlignHousesToStreets = Actor.bAlignHousesToStreets;
+        Out.bRealisticHouseScale = Actor.bRealisticHouseScale;
+        Out.bHideGroundOnLandscape = Actor.bHideGroundOnLandscape;
+        Out.LandscapeMode = static_cast<MedievalVillage::Layout::ELandscapeMode>(static_cast<uint8>(Actor.LandscapeMode));
+        Out.LandscapeOffset = Actor.LandscapeOffset;
+        Out.LandscapeSampleStep = Actor.LandscapeSampleStep;
+        Out.MaxSlopeDegrees = Actor.MaxSlopeDegrees;
+        Out.SplineSampleStep = Actor.SplineSampleStep;
+        Out.StreamWidth = Actor.StreamWidth;
+        Out.StreamDepth = Actor.StreamDepth;
+        Out.StreamBankWidth = Actor.StreamBankWidth;
+        Out.HousePathClearance = Actor.HousePathClearance;
+        Out.DeformationMode = static_cast<MedievalVillage::Layout::EDeformationMode>(static_cast<uint8>(Actor.DeformationMode));
+        Out.DeformationBlendWidth = Actor.DeformationBlendWidth;
+        Out.BuildingPadRadius = Actor.BuildingPadRadius;
+        Out.FlattenHeightOffset = Actor.FlattenHeightOffset;
+        Out.DistrictTypes[0] = static_cast<MedievalVillage::Layout::EDistrictType>(static_cast<uint8>(Actor.DistrictType1));
+        Out.DistrictTypes[1] = static_cast<MedievalVillage::Layout::EDistrictType>(static_cast<uint8>(Actor.DistrictType2));
+        Out.DistrictTypes[2] = static_cast<MedievalVillage::Layout::EDistrictType>(static_cast<uint8>(Actor.DistrictType3));
+        Out.DistrictTypes[3] = static_cast<MedievalVillage::Layout::EDistrictType>(static_cast<uint8>(Actor.DistrictType4));
+        Out.DistrictTypes[4] = static_cast<MedievalVillage::Layout::EDistrictType>(static_cast<uint8>(Actor.DistrictType5));
+        Out.DistrictTypes[5] = static_cast<MedievalVillage::Layout::EDistrictType>(static_cast<uint8>(Actor.DistrictType6));
+        Out.DistrictTypes[6] = static_cast<MedievalVillage::Layout::EDistrictType>(static_cast<uint8>(Actor.DistrictType7));
+        Out.DistrictTypes[7] = static_cast<MedievalVillage::Layout::EDistrictType>(static_cast<uint8>(Actor.DistrictType8));
+        Out.DistrictHouseMeshes[0] = !Actor.DistrictHouseMesh1.IsNull();
+        Out.DistrictHouseMeshes[1] = !Actor.DistrictHouseMesh2.IsNull();
+        Out.DistrictHouseMeshes[2] = !Actor.DistrictHouseMesh3.IsNull();
+        Out.DistrictHouseMeshes[3] = !Actor.DistrictHouseMesh4.IsNull();
+        Out.DistrictHouseMeshes[4] = !Actor.DistrictHouseMesh5.IsNull();
+        Out.DistrictHouseMeshes[5] = !Actor.DistrictHouseMesh6.IsNull();
+        Out.DistrictHouseMeshes[6] = !Actor.DistrictHouseMesh7.IsNull();
+        Out.DistrictHouseMeshes[7] = !Actor.DistrictHouseMesh8.IsNull();
+        Out.HouseVariants[0] = !Actor.HouseVariantMesh1.IsNull();
+        Out.HouseVariants[1] = !Actor.HouseVariantMesh2.IsNull();
+        Out.HouseVariants[2] = !Actor.HouseVariantMesh3.IsNull();
+        Out.HouseVariants[3] = !Actor.HouseVariantMesh4.IsNull();
+        Out.bHouseFloorWhole = !Actor.HouseFloorMesh.IsNull();
+        Out.bHouseRoofWhole = !Actor.HouseRoofMesh.IsNull();
+
         return MedievalVillage::Layout::Sanitize(Out);
+    }
+
+    void ReadActorSplines(const AMedievalVillageActor& Actor, MedievalVillage::Layout::FSettings& Out)
+    {
+        const FTransform Transform = Actor.GetActorTransform();
+        if (Out.bUseStreetSplines) Out.Streets.push_back(MedievalVillage::Terrain::ReadSpline(Actor.StreetSpline, Transform, Out.SplineSampleStep));
+        if (Out.bUseStreetSpline2) Out.Streets.push_back(MedievalVillage::Terrain::ReadSpline(Actor.StreetSpline2, Transform, Out.SplineSampleStep));
+        if (Out.bUseStreetSpline3) Out.Streets.push_back(MedievalVillage::Terrain::ReadSpline(Actor.StreetSpline3, Transform, Out.SplineSampleStep));
+        if (Out.bUseStreamSpline) Out.Stream = MedievalVillage::Terrain::ReadSpline(Actor.StreamSpline, Transform, Out.SplineSampleStep);
+    }
+
+    ALandscape* ResolveActorLandscape(const AMedievalVillageActor& Actor)
+    {
+        if (ALandscape* Explicit = Actor.LandscapeActor.LoadSynchronous()) return Explicit;
+        TArray<TWeakObjectPtr<ALandscapeProxy>> Landscapes;
+        MedievalVillage::Terrain::FindLandscapes(Actor.GetWorld(), Landscapes);
+        TSet<ALandscape*> Unique;
+        for (const TWeakObjectPtr<ALandscapeProxy>& Weak : Landscapes)
+        {
+            if (ALandscapeProxy* Proxy = Weak.Get())
+            {
+                if (ALandscape* Landscape = Proxy->GetLandscapeActor()) Unique.Add(Landscape);
+                float Height = 0.0f;
+                TArray<TWeakObjectPtr<ALandscapeProxy>> One; One.Add(Weak);
+                if (MedievalVillage::Terrain::SampleLandscapeHeight(One, Actor.GetActorLocation(), Height)) return Proxy->GetLandscapeActor();
+            }
+        }
+        if (Unique.Num() == 1) for (ALandscape* Landscape : Unique) return Landscape;
+        return nullptr;
     }
 
     bool IsEditorWorld(const UWorld* World)
@@ -118,6 +205,21 @@ AMedievalVillageActor::AMedievalVillageActor()
     PCG->bRegenerateInEditor = false;
 #endif
 
+    StreetSpline = CreateDefaultSubobject<USplineComponent>(TEXT("StreetSpline"));
+    StreetSpline2 = CreateDefaultSubobject<USplineComponent>(TEXT("StreetSpline2"));
+    StreetSpline3 = CreateDefaultSubobject<USplineComponent>(TEXT("StreetSpline3"));
+    StreamSpline = CreateDefaultSubobject<USplineComponent>(TEXT("StreamSpline"));
+    for (USplineComponent* Spline : {StreetSpline.Get(), StreetSpline2.Get(), StreetSpline3.Get(), StreamSpline.Get()})
+    {
+        Spline->SetupAttachment(VillageBounds);
+        Spline->SetMobility(EComponentMobility::Movable);
+        Spline->ClearSplinePoints(false);
+#if WITH_EDITORONLY_DATA
+        Spline->EditorUnselectedSplineSegmentColor = Spline == StreamSpline ? FLinearColor(0.08f, 0.65f, 0.85f) : FLinearColor(0.95f, 0.55f, 0.15f);
+        Spline->EditorSelectedSplineSegmentColor = Spline == StreamSpline ? FLinearColor(0.20f, 0.85f, 1.0f) : FLinearColor(1.0f, 0.80f, 0.25f);
+#endif
+    }
+
     GraphAsset = TSoftObjectPtr<UPCGGraphInterface>(FSoftObjectPath(MedievalVillage::Parameters::GraphObject));
 }
 
@@ -131,6 +233,9 @@ void AMedievalVillageActor::OnConstruction(const FTransform& Transform)
 
     UpdateBounds();
     ConfigurePCG();
+#if WITH_EDITOR
+    BindSplineDelegates();
+#endif
     if (bAutoGenerate && bGenerationEnabled)
     {
         RequestGeneration();
@@ -150,6 +255,7 @@ void AMedievalVillageActor::BeginPlay()
 void AMedievalVillageActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 #if WITH_EDITOR
+    UnbindSplineDelegates();
     if (bTickerScheduled)
     {
         FTSTicker::RemoveTicker(GenerationTicker);
@@ -162,6 +268,7 @@ void AMedievalVillageActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void AMedievalVillageActor::BeginDestroy()
 {
 #if WITH_EDITOR
+    UnbindSplineDelegates();
     if (bTickerScheduled)
     {
         FTSTicker::RemoveTicker(GenerationTicker);
@@ -196,6 +303,56 @@ void AMedievalVillageActor::PostEditMove(bool bFinished)
         RequestGeneration();
     }
 }
+#endif
+
+#if WITH_EDITOR
+void AMedievalVillageActor::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+    Super::PostEditChangeChainProperty(PropertyChangedEvent);
+    if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive) OnSplineChanged();
+}
+
+void AMedievalVillageActor::BindSplineDelegates()
+{
+    if (!IsEditorWorld(GetWorld())) return;
+    const TArray<USplineComponent*> Splines = {StreetSpline.Get(), StreetSpline2.Get(), StreetSpline3.Get(), StreamSpline.Get()};
+    if (BoundSplines.Num() == Splines.Num() && BoundSplines[0].Get() == Splines[0] && BoundSplines[1].Get() == Splines[1] && BoundSplines[2].Get() == Splines[2] && BoundSplines[3].Get() == Splines[3]) return;
+    UnbindSplineDelegates();
+    for (USplineComponent* Spline : Splines)
+    {
+        if (!Spline) continue;
+        BoundSplines.Add(Spline);
+        PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+        SplineDelegateHandles.Add(Spline->GetOnSplineChanged().AddUObject(this, &AMedievalVillageActor::OnSplineChanged));
+        PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+    }
+}
+
+void AMedievalVillageActor::UnbindSplineDelegates()
+{
+    for (int32 Index = 0; Index < BoundSplines.Num() && Index < SplineDelegateHandles.Num(); ++Index)
+    {
+        if (USplineComponent* Spline = BoundSplines[Index].Get())
+        {
+            PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+            Spline->GetOnSplineChanged().Remove(SplineDelegateHandles[Index]);
+            PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+        }
+    }
+    BoundSplines.Reset();
+    SplineDelegateHandles.Reset();
+}
+
+void AMedievalVillageActor::OnSplineChanged()
+{
+    if (!IsEditorWorld(GetWorld()) || HasAnyFlags(RF_ClassDefaultObject)) return;
+    UpdateBounds();
+    if (bAutoGenerate && bGenerationEnabled) RequestGeneration();
+}
+#else
+void AMedievalVillageActor::BindSplineDelegates() {}
+void AMedievalVillageActor::UnbindSplineDelegates() {}
+void AMedievalVillageActor::OnSplineChanged() {}
 #endif
 
 bool AMedievalVillageActor::ConfigurePCG()
@@ -303,6 +460,53 @@ bool AMedievalVillageActor::ConfigurePCG()
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::MineMesh, MineMesh.ToSoftObjectPath());
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::HospitalMesh, HospitalMesh.ToSoftObjectPath());
 
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::UseStreetSplines, bUseStreetSplines);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::UseStreetSpline2, bUseStreetSpline2);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::UseStreetSpline3, bUseStreetSpline3);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::UseStreamSpline, bUseStreamSpline);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::ReplaceProceduralRoads, bReplaceProceduralRoads);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::ReplaceProceduralWater, bReplaceProceduralWater);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::StreamBridges, bStreamBridges);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::HistoricalLayout, bHistoricalLayout);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::AlignHousesToStreets, bAlignHousesToStreets);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::RealisticHouseScale, bRealisticHouseScale);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::HideGroundOnLandscape, bHideGroundOnLandscape);
+    SetEnvironmentEnum(Instance, MedievalVillage::Parameters::LandscapeMode, LandscapeMode);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::LandscapeOffset, LandscapeOffset);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::LandscapeSampleStep, LandscapeSampleStep);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::MaxSlopeDegrees, MaxSlopeDegrees);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::SplineSampleStep, SplineSampleStep);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::StreamWidth, StreamWidth);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::StreamDepth, StreamDepth);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::StreamBankWidth, StreamBankWidth);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::HousePathClearance, HousePathClearance);
+    SetEnvironmentEnum(Instance, MedievalVillage::Parameters::DeformationMode, DeformationMode);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::DeformationBlendWidth, DeformationBlendWidth);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::BuildingPadRadius, BuildingPadRadius);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::FlattenHeightOffset, FlattenHeightOffset);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::LandscapeActor, LandscapeActor.ToSoftObjectPath());
+    SetEnvironmentEnum(Instance, MedievalVillage::Parameters::DistrictType1, DistrictType1);
+    SetEnvironmentEnum(Instance, MedievalVillage::Parameters::DistrictType2, DistrictType2);
+    SetEnvironmentEnum(Instance, MedievalVillage::Parameters::DistrictType3, DistrictType3);
+    SetEnvironmentEnum(Instance, MedievalVillage::Parameters::DistrictType4, DistrictType4);
+    SetEnvironmentEnum(Instance, MedievalVillage::Parameters::DistrictType5, DistrictType5);
+    SetEnvironmentEnum(Instance, MedievalVillage::Parameters::DistrictType6, DistrictType6);
+    SetEnvironmentEnum(Instance, MedievalVillage::Parameters::DistrictType7, DistrictType7);
+    SetEnvironmentEnum(Instance, MedievalVillage::Parameters::DistrictType8, DistrictType8);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::DistrictHouseMesh1, DistrictHouseMesh1.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::DistrictHouseMesh2, DistrictHouseMesh2.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::DistrictHouseMesh3, DistrictHouseMesh3.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::DistrictHouseMesh4, DistrictHouseMesh4.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::DistrictHouseMesh5, DistrictHouseMesh5.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::DistrictHouseMesh6, DistrictHouseMesh6.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::DistrictHouseMesh7, DistrictHouseMesh7.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::DistrictHouseMesh8, DistrictHouseMesh8.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::HouseVariantMesh1, HouseVariantMesh1.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::HouseVariantMesh2, HouseVariantMesh2.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::HouseVariantMesh3, HouseVariantMesh3.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::HouseVariantMesh4, HouseVariantMesh4.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::HouseFloorMesh, HouseFloorMesh.ToSoftObjectPath());
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::HouseRoofMesh, HouseRoofMesh.ToSoftObjectPath());
     return true;
 }
 
@@ -325,12 +529,21 @@ void AMedievalVillageActor::UpdateBounds()
     {
         if (Safe.Format == MedievalVillage::Layout::EFormat::TownKapishcheRing || Safe.Format == MedievalVillage::Layout::EFormat::TownKapishcheCamps) Height = FMath::Max(Height, 15000.0f);
         if (Safe.Format == MedievalVillage::Layout::EFormat::CityOkoCathedral) Height = FMath::Max(Height, 6000.0f);
-        if (Safe.Format == MedievalVillage::Layout::EFormat::CityCapital || Safe.Format == MedievalVillage::Layout::EFormat::CityConcentric) Height = FMath::Max(Height, 12000.0f);
+        if (Safe.Format == MedievalVillage::Layout::EFormat::CityCapital || MedievalVillage::Layout::IsWaltLarge(Safe.Format)) Height = FMath::Max(Height, 12000.0f);
         if (Safe.Format == MedievalVillage::Layout::EFormat::CityCapitalVertical) Height = FMath::Max(Height, 9000.0f + 180.0f * static_cast<float>(MedievalVillage::Layout::CapitalTiers(Safe.DistrictCount) - 1));
         if (Safe.Format == MedievalVillage::Layout::EFormat::TownSteppeRing || Safe.Format == MedievalVillage::Layout::EFormat::VillageSteppeMill) Height = FMath::Max(Height, 6000.0f);
-        if (Safe.Format == MedievalVillage::Layout::EFormat::CityHarbor || Safe.Format == MedievalVillage::Layout::EFormat::CityCanal || Safe.Format == MedievalVillage::Layout::EFormat::CityIslands) Height = FMath::Max(Height, 3500.0f);
+        if (MedievalVillage::Layout::IsPristan(Safe.Format)) Height = FMath::Max(Height, 3500.0f);
     }
-    VillageBounds->SetBoxExtent(FVector(Radius, Radius, Height), false);
+    float MaxX = Radius, MaxY = Radius;
+    MedievalVillage::Layout::FSettings WithSplines = Safe;
+    ReadActorSplines(*this, WithSplines);
+    for (const MedievalVillage::Layout::FPath& Path : WithSplines.Streets)
+    {
+        for (const MedievalVillage::Layout::FVector3& P : Path.Points) { MaxX = FMath::Max(MaxX, FMath::Abs(P.X) + Safe.StreetWidth); MaxY = FMath::Max(MaxY, FMath::Abs(P.Y) + Safe.StreetWidth); Height = FMath::Max(Height, FMath::Abs(P.Z) + 450.0f); }
+    }
+    for (const MedievalVillage::Layout::FVector3& P : WithSplines.Stream.Points) { MaxX = FMath::Max(MaxX, FMath::Abs(P.X) + Safe.StreamWidth); MaxY = FMath::Max(MaxY, FMath::Abs(P.Y) + Safe.StreamWidth); Height = FMath::Max(Height, FMath::Abs(P.Z) + 450.0f); }
+    if (Safe.LandscapeMode != MedievalVillage::Layout::ELandscapeMode::None) Height = FMath::Max(Height, FMath::Abs(Safe.LandscapeOffset) + 450.0f);
+    VillageBounds->SetBoxExtent(FVector(MaxX, MaxY, Height), false);
 }
 
 void AMedievalVillageActor::RequestGeneration(bool bManual)
@@ -408,8 +621,42 @@ void AMedievalVillageActor::RunGeneration()
         return;
     }
 
+#if WITH_EDITOR
+    if (bAutoDeformLandscape && IsEditorWorld(GetWorld()))
+    {
+        bDeformationInGeneration = true;
+        ApplyLandscapeDeformation();
+        bDeformationInGeneration = false;
+    }
+#endif
     PCG->bActivated = true;
     PCG->GenerateLocal(true);
+}
+
+void AMedievalVillageActor::ApplyLandscapeDeformation()
+{
+#if WITH_EDITOR
+    if (!IsEditorWorld(GetWorld())) { UE_LOG(LogMedievalVillage, Warning, TEXT("Landscape deformation is editor-only.")); return; }
+    ALandscape* Landscape = ResolveActorLandscape(*this);
+    if (!Landscape) { UE_LOG(LogMedievalVillage, Warning, TEXT("No Landscape found. Assign LandscapeActor or place the village over a Landscape.")); return; }
+    MedievalVillage::Layout::FSettings Settings = ActorSettings(*this);
+    ReadActorSplines(*this, Settings);
+    std::vector<MedievalVillage::Layout::FItem> Items;
+    MedievalVillage::Layout::Build(Settings, [&Items](const MedievalVillage::Layout::FItem& Item) { Items.push_back(Item); });
+    FString Error;
+    const FName LayerName(*FString::Printf(TEXT("MedievalVillage_%s"), *GetName()));
+    if (!MedievalVillage::Terrain::ApplyDeformation(Landscape, LandscapeLayerGuid, LayerName, Settings, Items, GetActorTransform(), this, Error))
+    {
+        UE_LOG(LogMedievalVillage, Warning, TEXT("Landscape deformation failed: %s"), *Error);
+    }
+    else if (!bDeformationInGeneration && Settings.DeformationMode != MedievalVillage::Layout::EDeformationMode::None && bAutoGenerate && bGenerationEnabled)
+    {
+        // Refresh collision/height data before the next PCG projection.
+        RequestGeneration();
+    }
+#else
+    UE_LOG(LogMedievalVillage, Warning, TEXT("Landscape deformation is editor-only."));
+#endif
 }
 
 void AMedievalVillageActor::GenerateVillage()

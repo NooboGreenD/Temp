@@ -1,12 +1,12 @@
 # Соответствие документации HOE_U
 
-[← К документации](README.md) · [39 форматов →](FORMATS.md)
+[← К документации](README.md) · [41 формат →](FORMATS.md)
 
 Плагин использует документацию [NooboGreenD/HOE_U](https://github.com/NooboGreenD/HOE_U) как источник планировочных правил, а не как готовую геометрию уровня. Основной справочник — [17: города и поселения](https://github.com/NooboGreenD/HOE_U/blob/main/docs/17_settlements_and_cities.md); дополнительные — [13: строительные киты](https://github.com/NooboGreenD/HOE_U/blob/main/docs/13_biome_visual_construction.md), [18: стиль строений](https://github.com/NooboGreenD/HOE_U/blob/main/docs/18_building_style_guide.md), [19: строения и интерьеры](https://github.com/NooboGreenD/HOE_U/blob/main/docs/19_buildings_and_interiors.md), [20: атлас](https://github.com/NooboGreenD/HOE_U/blob/main/docs/20_zone_asset_lists.md). В репозитории HOE_U проект нацелен на UE 5.8 и включает PCG; плагин не копирует его C++-код или ассеты.
 
-## 31 план из HOE_U → 39 ID плагина
+## 31 план из HOE_U → 39 ID плагина и 2 крупных пресета
 
-31 план из справочника покрыт отдельными или переиспользованными пресетами. Восемь прежних универсальных ID остаются доступными: `VillageRing`, `VillageHill`, `TownGrid`, `TownFort`, `TownMarket`, `TownIndustrial`, `CityGrid`, `CityRadial`.
+31 план из справочника покрыт отдельными или переиспользованными пресетами. Восемь прежних универсальных ID остаются доступными: `VillageRing`, `VillageHill`, `TownGrid`, `TownFort`, `TownMarket`, `TownIndustrial`, `CityGrid`, `CityRadial`. Отдельные ID `39–40` — крупные визуальные варианты Валт A и Пристани A; они не меняют исходные дефолты `CityConcentric`/`CityCanal`.
 
 | Регион / план | A | B | C |
 |---|---|---|---|
@@ -39,11 +39,11 @@
 ## Что не копируется буквально
 
 - Референсы HOE_U — ИИ-концепты направления, не точная геометрия уровней. Плагин строит блок-аут из примитивов, а не копирует рисунки или `uasset` HOE_U.
-- Ранги и население HOE_U значительно больше, чем дефолты плагина. Например, `TownSteppeRing` описан как ~300 дворов, но плагин ограничен `HouseCount = 160`; `VillageMarsh` по канону ~40 домов, старый дефолт 12 сохранён, рекомендуемый явный параметр — 40.
-- Районы-предложения в HOE_U не утверждены; плагин не выдаёт их за канон. Он предоставляет ID районов, площади и ориентиры; NPC, игровые квесты, PvP и сюжетные события не реализуются.
+- Ранги и население HOE_U значительно больше, чем дефолты плагина. Например, `TownSteppeRing` описан как ~300 дворов, но этот компактный формат ограничен `HouseCount = 160`; крупные города поддерживают до `2400`; `VillageMarsh` по канону ~40 домов, старый дефолт 12 сохранён, рекомендуемый явный параметр — 40.
+- Районы-предложения в HOE_U не утверждены; плагин не выдаёт их за канон. Он предоставляет ID и типы районов, отдельные меши, площади и ориентиры; NPC, игровые квесты, PvP и сюжетные события не реализуются.
 - Шов и поселения после Q4 не добавлены: по документу там только стоянки/паломнические станы и киты заморожены.
 - Для льда используется текущий водный материал; отдельный `T_Ice_Cut` в HOE_U помечен предложением. Пользователь может заменить `WaterMesh` или настроить материалы в PCG-графе.
 
 ## UE 5.8.4
 
-API PCG и editor-ассетов сверены с публичным snapshot [454812511/UnrealEngine-5.8.4](https://github.com/454812511/UnrealEngine-5.8.4): `PCGGraph`, `PCGComponent`, `PCGNode`, `PCGSettings`, `PCGBasePointData`, `PCGMetadata`, `PCGStaticMeshSpawner`, `PCGMeshSelectorByAttribute`, `PropertyBag`, `StaticMesh` и `KismetEditorUtilities`. Это проверка исходников, не компиляция Unreal в этом репозитории: здесь нет `.uproject` и Unreal Editor. Для сборки и визуального smoke-test используйте [чек-лист](EDITOR_CHECKLIST.md).
+API PCG, Landscape и editor-ассетов сверены с публичным snapshot [454812511/UnrealEngine-5.8.4](https://github.com/454812511/UnrealEngine-5.8.4): `PCGGraph`, `PCGComponent`, `PCGNode`, `PCGSettings`, `PCGBasePointData`, `PCGMetadata`, `PCGStaticMeshSpawner`, `PCGMeshSelectorByAttribute`, `PropertyBag`, `StaticMesh`, `KismetEditorUtilities`, `SplineComponent`, `Landscape` и edit layers. Это проверка исходников, не компиляция Unreal в этом репозитории: здесь нет `.uproject` и Unreal Editor. Для сборки и визуального smoke-test используйте [чек-лист](EDITOR_CHECKLIST.md).

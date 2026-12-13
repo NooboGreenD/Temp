@@ -15,12 +15,16 @@ Plugins/MedievalVillage/
         MedievalVillageActor.h
         MedievalVillageLayout.h
         MedievalVillageCanonical.h
+        MedievalVillageLargeCity.h
+        MedievalVillageEnvironment.h
+        MedievalVillageTerrain.h
         MedievalVillageParameters.h
         MedievalVillageTypes.h
         PCGMedievalVillageSettings.h
       Private/
         MedievalVillageActor.cpp
         MedievalVillageModule.cpp
+        MedievalVillageTerrain.cpp
         PCGMedievalVillageSettings.cpp
     MedievalVillageEditor/
       MedievalVillageEditor.Build.cs
@@ -34,9 +38,12 @@ Plugins/MedievalVillage/
 
 - `MedievalVillageLayout.h`: переносимое ядро C++17; зависит только от стандартной библиотеки, строит список ролей, трансформов и семян; используется и Unreal-узлом, и самостоятельными тестами.
 - `MedievalVillageCanonical.h`: инфраструктура, геометрия, районы и 16 дополнительных HOE_U-пресетов.
-- `MedievalVillageTypes.h`: Blueprint-отражаемый enum. Числовые значения должны совпадать с `EFormat` в kernel.
-- `MedievalVillageActor.h/.cpp`: публичные свойства, Blueprint API, настройка PCG instance, editor generation и bounds.
-- `PCGMedievalVillageSettings.h/.cpp`: PCG settings/element; метаданные, выбор мешей/материалов и преобразование координат в world space.
+- `MedievalVillageLargeCity.h`: крупные Валт/Пристань, распределение тысяч домов, бастионы, гавань, каналы и адаптивная плотность.
+- `MedievalVillageEnvironment.h`: переносимая обработка сплайнов, историчной планировки, домов/деревьев, районных мешей, проекции и влияния на Landscape.
+- `MedievalVillageTerrain.h/.cpp`: адаптер Unreal для `USplineComponent`/PCG PolyLine, чтение Landscape и editor-only deformation в отдельном edit layer.
+- `MedievalVillageTypes.h`: Blueprint-отражаемые enum. Числовые значения должны совпадать с `EFormat`, `EDistrictType`, `ELandscapeMode` и `EDeformationMode` в kernel.
+- `MedievalVillageActor.h/.cpp`: публичные свойства, Blueprint API, настройка PCG instance, editor generation, spline delegates и bounds.
+- `PCGMedievalVillageSettings.h/.cpp`: PCG settings/element; метаданные, выбор мешей/материалов, входы `Streets`/`Stream`/`Landscape` и преобразование координат в world space.
 - `MedievalVillageParameters.h`: централизованные FName, пути ассетов и атрибутов.
 - `MedievalVillageAssetBuilder.cpp`: создание `uasset` в проекте, графа и Blueprint; стандартный граф мигрируется аддитивно, существующие файлы не перезаписываются.
 - `MedievalVillagePrimitiveBuilder.cpp`: куб, цилиндр и конус, UV, нормали, касательные, материал и collision.
@@ -55,16 +62,20 @@ bash tests/run_tests.sh
 
 Тесты ядра проверяют:
 
-- 39 форматов: индексы, дефолтные количества домов/районов, радиусы, этажи, ненулевой выход, конечные трансформы и положительный масштаб.
+- 41 формат: индексы, дефолтные количества домов/районов, радиусы, этажи, ненулевой выход, конечные трансформы и положительный масштаб.
 - Детерминированность: одинаковые входы дают одинаковые роли, трансформы, семена и районы; другой seed меняет seed точек и jitter.
 - Исходную деревню: 8 домов, 2 дороги, центральная площадь, крыши, двери/окна, башня, колодец, 12 деревьев, props, Vein.
 - Сценарии `HouseCount = 0`, `bInclude* = false`, замена целых мешей, плотные города, нестандартные входы и `NaN`/`Infinity`.
 - Водную инфраструктуру, рельсы, часовни, доки, террасы, district metadata и многоэтажность.
+- Крупные города: 1–2 км, адаптивная плотность, стабильные ID, зазоры в стенах, отсутствие домов в каналах, переключатели, целые меши и совместимость со старыми пресетами.
+- Редакторские сплайны: замкнутые пути, замена процедурных дорог/воды, мосты, смещения домов/деревьев, реальные размеры домов и метаданные.
+- Landscape: `Snap`/`Conform`, нормали, сохранение Z/offset, разделение длинных сегментов, влияние площадок и индекс поиска; проверяется ядро, не UE-доступ к heightmap.
+- Районы: собственные целые меши, варианты, этажи/крыши, восстановление частей после перемещения и историчная ориентация.
 
 Статическая интеграционная проверка сверяет:
 
-- Порядок `EFormat` и отражённого enum; 66 параметров графа, 39 мешей и 14 feature-флагов.
-- Соответствие Actor → PCG settings и именованные параметры/метаданные, Blueprint API, создание ассетов и неизменность PNG.
+- Порядок `EFormat` и отражённого enum; 113 параметров графа, 53 меша, 25 bool, 11 enum, 19 float, 4 int32 и 54 мягкие ссылки (включая Landscape).
+- Соответствие Actor → PCG settings, входы `Streets`/`Stream`/`Landscape`, именованные параметры/метаданные, Blueprint API, создание ассетов и неизменность PNG.
 
 Эти проверки не заменяют Unreal Editor, UBT, компиляцию/загрузку Blueprint и визуальную проверку. В текущем окружении Unreal Editor и `.uproject` отсутствуют.
 

@@ -1,6 +1,12 @@
 #include "PCGMedievalVillageSettings.h"
 
 #include "MedievalVillageParameters.h"
+#include "MedievalVillageActor.h"
+#include "MedievalVillageTerrain.h"
+#include "Data/PCGPolyLineData.h"
+#include "Data/PCGSplineData.h"
+#include "Data/PCGLandscapeData.h"
+#include "Components/SplineComponent.h"
 #include "PCGContext.h"
 #include "PCGElement.h"
 #include "PCGPin.h"
@@ -12,6 +18,7 @@
 namespace
 {
     using MedievalVillage::Layout::ERole;
+    using MedievalVillage::Layout::EFormat;
 
     FSoftObjectPath PickMesh(const TSoftObjectPtr<UStaticMesh>& Custom, const TSoftObjectPtr<UStaticMesh>& Default, bool& bCustom)
     {
@@ -19,15 +26,34 @@ namespace
         return (bCustom ? Custom : Default).ToSoftObjectPath();
     }
 
-    FSoftObjectPath ResolveMesh(const UPCGMedievalVillageSettings& S, ERole Role, bool& bCustom)
+    FSoftObjectPath ResolveMesh(const UPCGMedievalVillageSettings& S, const MedievalVillage::Layout::FItem& Item, bool& bCustom)
     {
         bCustom = false;
+        const ERole Role = Item.Role;
         switch (Role)
         {
-            case ERole::Ground: return PickMesh(S.GroundMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::Ground:
+            {
+                const EFormat Format = static_cast<EFormat>(static_cast<uint8>(S.SettlementFormat));
+                const bool bCircular = Format == EFormat::CityWaltConcentric || (Format == EFormat::CityConcentric && (S.VillageRadius >= MedievalVillage::Layout::LargeCityThreshold || (S.VillageRadius < 0.0f && S.HouseCount > 160)));
+                const TSoftObjectPtr<UStaticMesh>& GroundDefault = bCircular && !S.DefaultCylinderMesh.IsNull() ? S.DefaultCylinderMesh : S.DefaultCubeMesh;
+                return PickMesh(S.GroundMesh, GroundDefault, bCustom);
+            }
             case ERole::Road: return PickMesh(S.RoadMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::DistrictGround: return PickMesh(TSoftObjectPtr<UStaticMesh>{}, S.DefaultCubeMesh, bCustom);
             case ERole::Plaza: return PickMesh(S.PlazaMesh, S.DefaultCylinderMesh, bCustom);
-            case ERole::House: return PickMesh(S.HouseMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::House:
+            {
+                const TSoftObjectPtr<UStaticMesh>* DistrictMeshes[] = {&S.DistrictHouseMesh1, &S.DistrictHouseMesh2, &S.DistrictHouseMesh3, &S.DistrictHouseMesh4, &S.DistrictHouseMesh5, &S.DistrictHouseMesh6, &S.DistrictHouseMesh7, &S.DistrictHouseMesh8};
+                const TSoftObjectPtr<UStaticMesh>* Variants[] = {&S.HouseVariantMesh1, &S.HouseVariantMesh2, &S.HouseVariantMesh3, &S.HouseVariantMesh4};
+                if (Item.District >= 0 && Item.District < 8 && !DistrictMeshes[Item.District]->IsNull()) return PickMesh(*DistrictMeshes[Item.District], S.DefaultCubeMesh, bCustom);
+                if (Item.HouseVariant > 0 && Item.HouseVariant <= 4 && !Variants[Item.HouseVariant - 1]->IsNull()) return PickMesh(*Variants[Item.HouseVariant - 1], S.DefaultCubeMesh, bCustom);
+                if (!S.HouseMesh.IsNull()) return PickMesh(S.HouseMesh, S.DefaultCubeMesh, bCustom);
+                if (!S.HouseFloorMesh.IsNull()) return PickMesh(S.HouseFloorMesh, S.DefaultCubeMesh, bCustom);
+                return PickMesh(S.HouseMesh, S.DefaultCubeMesh, bCustom);
+            }
+            case ERole::HouseFloor: return PickMesh(S.HouseFloorMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::HouseRoof: return PickMesh(S.HouseRoofMesh, S.RoofMesh.IsNull() ? S.DefaultCubeMesh : S.RoofMesh, bCustom);
             case ERole::Wall: return PickMesh(S.WallMesh, S.DefaultCubeMesh, bCustom);
             case ERole::Roof: return PickMesh(S.RoofMesh, S.DefaultCubeMesh, bCustom);
             case ERole::Timber:
@@ -93,26 +119,50 @@ namespace
         }
     }
 
-    FSoftObjectPath ResolveMaterial(const UPCGMedievalVillageSettings& S, ERole Role, bool bCustomMesh)
+    FSoftObjectPath ResolveMaterial(const UPCGMedievalVillageSettings& S, const MedievalVillage::Layout::FSettings& Layout, const MedievalVillage::Layout::FItem& Item, bool bCustomMesh)
     {
         if (!S.UseDefaultMaterials || bCustomMesh)
         {
             return {};
         }
 
+        const ERole Role = Item.Role;
+        if (Role == ERole::Wall || Role == ERole::Roof || Role == ERole::DistrictGround)
+        {
+            const int Zone = MedievalVillage::Layout::LargeCityZone(Layout, Item.Location);
+            if (Zone >= 0)
+            {
+                if (Role == ERole::Roof)
+                {
+                    if (Zone == 0) return S.StoneMaterial.ToSoftObjectPath();
+                    if (Zone == 1) return S.PlasterMaterial.ToSoftObjectPath();
+                    if (Zone == 2) return S.WoodMaterial.ToSoftObjectPath();
+                }
+                if (Zone == 0) return S.MetalMaterial.ToSoftObjectPath();
+                if (Zone == 1) return S.PlasterMaterial.ToSoftObjectPath();
+                if (Zone == 2) return S.RoofMaterial.ToSoftObjectPath();
+            }
+            if (Role == ERole::Roof && Zone < 0 && MedievalVillage::Layout::IsLargeCity(Layout) && MedievalVillage::Layout::IsPristanLarge(Layout.Format))
+            {
+                return S.WoodMaterial.ToSoftObjectPath();
+            }
+        }
         switch (Role)
         {
+            case ERole::DistrictGround: return S.GroundMaterial.ToSoftObjectPath();
             case ERole::Ground: return S.GroundMaterial.ToSoftObjectPath();
             case ERole::Road:
             case ERole::Plaza:
             case ERole::DistrictPlaza:
             case ERole::Platform: return S.RoadMaterial.ToSoftObjectPath();
             case ERole::Wall:
+            case ERole::HouseFloor:
             case ERole::Chapel:
             case ERole::Civic:
             case ERole::Station:
             case ERole::Hospital: return S.PlasterMaterial.ToSoftObjectPath();
             case ERole::Roof:
+            case ERole::HouseRoof:
             case ERole::TowerRoof:
             case ERole::WellRoof: return S.RoofMaterial.ToSoftObjectPath();
             case ERole::Timber:
@@ -212,6 +262,53 @@ namespace
         Out.bMillWhole = !S.MillMesh.IsNull();
         Out.bMineWhole = !S.MineMesh.IsNull();
         Out.bHospitalWhole = !S.HospitalMesh.IsNull();
+        Out.bUseStreetSplines = S.UseStreetSplines;
+        Out.bUseStreetSpline2 = S.UseStreetSpline2;
+        Out.bUseStreetSpline3 = S.UseStreetSpline3;
+        Out.bUseStreamSpline = S.UseStreamSpline;
+        Out.bReplaceProceduralRoads = S.ReplaceProceduralRoads;
+        Out.bReplaceProceduralWater = S.ReplaceProceduralWater;
+        Out.bStreamBridges = S.StreamBridges;
+        Out.bHistoricalLayout = S.HistoricalLayout;
+        Out.bAlignHousesToStreets = S.AlignHousesToStreets;
+        Out.bRealisticHouseScale = S.RealisticHouseScale;
+        Out.bHideGroundOnLandscape = S.HideGroundOnLandscape;
+        Out.LandscapeMode = static_cast<MedievalVillage::Layout::ELandscapeMode>(static_cast<uint8>(S.LandscapeMode));
+        Out.LandscapeOffset = S.LandscapeOffset;
+        Out.LandscapeSampleStep = S.LandscapeSampleStep;
+        Out.MaxSlopeDegrees = S.MaxSlopeDegrees;
+        Out.SplineSampleStep = S.SplineSampleStep;
+        Out.StreamWidth = S.StreamWidth;
+        Out.StreamDepth = S.StreamDepth;
+        Out.StreamBankWidth = S.StreamBankWidth;
+        Out.HousePathClearance = S.HousePathClearance;
+        Out.DeformationMode = static_cast<MedievalVillage::Layout::EDeformationMode>(static_cast<uint8>(S.DeformationMode));
+        Out.DeformationBlendWidth = S.DeformationBlendWidth;
+        Out.BuildingPadRadius = S.BuildingPadRadius;
+        Out.FlattenHeightOffset = S.FlattenHeightOffset;
+        Out.DistrictTypes[0] = static_cast<MedievalVillage::Layout::EDistrictType>(static_cast<uint8>(S.DistrictType1));
+        Out.DistrictTypes[1] = static_cast<MedievalVillage::Layout::EDistrictType>(static_cast<uint8>(S.DistrictType2));
+        Out.DistrictTypes[2] = static_cast<MedievalVillage::Layout::EDistrictType>(static_cast<uint8>(S.DistrictType3));
+        Out.DistrictTypes[3] = static_cast<MedievalVillage::Layout::EDistrictType>(static_cast<uint8>(S.DistrictType4));
+        Out.DistrictTypes[4] = static_cast<MedievalVillage::Layout::EDistrictType>(static_cast<uint8>(S.DistrictType5));
+        Out.DistrictTypes[5] = static_cast<MedievalVillage::Layout::EDistrictType>(static_cast<uint8>(S.DistrictType6));
+        Out.DistrictTypes[6] = static_cast<MedievalVillage::Layout::EDistrictType>(static_cast<uint8>(S.DistrictType7));
+        Out.DistrictTypes[7] = static_cast<MedievalVillage::Layout::EDistrictType>(static_cast<uint8>(S.DistrictType8));
+        Out.DistrictHouseMeshes[0] = !S.DistrictHouseMesh1.IsNull();
+        Out.DistrictHouseMeshes[1] = !S.DistrictHouseMesh2.IsNull();
+        Out.DistrictHouseMeshes[2] = !S.DistrictHouseMesh3.IsNull();
+        Out.DistrictHouseMeshes[3] = !S.DistrictHouseMesh4.IsNull();
+        Out.DistrictHouseMeshes[4] = !S.DistrictHouseMesh5.IsNull();
+        Out.DistrictHouseMeshes[5] = !S.DistrictHouseMesh6.IsNull();
+        Out.DistrictHouseMeshes[6] = !S.DistrictHouseMesh7.IsNull();
+        Out.DistrictHouseMeshes[7] = !S.DistrictHouseMesh8.IsNull();
+        Out.HouseVariants[0] = !S.HouseVariantMesh1.IsNull();
+        Out.HouseVariants[1] = !S.HouseVariantMesh2.IsNull();
+        Out.HouseVariants[2] = !S.HouseVariantMesh3.IsNull();
+        Out.HouseVariants[3] = !S.HouseVariantMesh4.IsNull();
+        Out.bHouseFloorWhole = !S.HouseFloorMesh.IsNull();
+        Out.bHouseRoofWhole = !S.HouseRoofMesh.IsNull();
+
         return Out;
     }
 
@@ -235,15 +332,65 @@ namespace
                 Seed = ExecutionSource->GetExecutionState().GetSeed();
             }
 
-            TArray<MedievalVillage::Layout::FItem> Items;
-            MedievalVillage::Layout::Build(ToLayoutSettings(*Settings, Seed), [&Items](const MedievalVillage::Layout::FItem& Item)
+            MedievalVillage::Layout::FSettings Layout = MedievalVillage::Layout::Sanitize(ToLayoutSettings(*Settings, Seed));
+            AActor* Target = Context->GetTypedExecutionTarget<AActor>();
+            if (const AMedievalVillageActor* Village = (Layout.bUseStreetSplines || Layout.bUseStreetSpline2 || Layout.bUseStreetSpline3 || Layout.bUseStreamSpline) ? Cast<AMedievalVillageActor>(Target) : nullptr)
             {
-                Items.Add(Item);
-            });
+                if (Layout.bUseStreetSplines) Layout.Streets.push_back(MedievalVillage::Terrain::ReadSpline(Village->StreetSpline, SourceTransform, Layout.SplineSampleStep));
+                if (Layout.bUseStreetSpline2) Layout.Streets.push_back(MedievalVillage::Terrain::ReadSpline(Village->StreetSpline2, SourceTransform, Layout.SplineSampleStep));
+                if (Layout.bUseStreetSpline3) Layout.Streets.push_back(MedievalVillage::Terrain::ReadSpline(Village->StreetSpline3, SourceTransform, Layout.SplineSampleStep));
+                if (Layout.bUseStreamSpline) Layout.Stream = MedievalVillage::Terrain::ReadSpline(Village->StreamSpline, SourceTransform, Layout.SplineSampleStep);
+            }
+            for (const FPCGTaggedData& Tagged : Context->InputData.GetInputsByPin(MedievalVillage::Parameters::StreetSplinePin))
+            {
+                if (const UPCGPolyLineData* Polyline = Cast<UPCGPolyLineData>(Tagged.Data.Get()))
+                {
+                    MedievalVillage::Layout::FPath Path = MedievalVillage::Terrain::ReadPolyline(Polyline, SourceTransform, Layout.SplineSampleStep);
+                    if (MedievalVillage::Layout::ValidPath(Path)) { Layout.Streets.push_back(Path); Layout.bUseStreetSplines = true; }
+                }
+            }
+            for (const FPCGTaggedData& Tagged : Context->InputData.GetInputsByPin(MedievalVillage::Parameters::StreamSplinePin))
+            {
+                if (const UPCGPolyLineData* Polyline = Cast<UPCGPolyLineData>(Tagged.Data.Get()))
+                {
+                    MedievalVillage::Layout::FPath Path = MedievalVillage::Terrain::ReadPolyline(Polyline, SourceTransform, Layout.SplineSampleStep);
+                    if (MedievalVillage::Layout::ValidPath(Path)) { Layout.Stream = Path; Layout.bUseStreamSpline = true; break; }
+                }
+            }
+            TArray<TWeakObjectPtr<ALandscapeProxy>> Landscapes;
+            if (Layout.LandscapeMode != MedievalVillage::Layout::ELandscapeMode::None)
+            {
+                if (ALandscape* Explicit = Settings->LandscapeActor.LoadSynchronous()) Landscapes.Add(Explicit);
+            }
+            if (Landscapes.IsEmpty() && Layout.LandscapeMode != MedievalVillage::Layout::ELandscapeMode::None)
+            {
+                for (const FPCGTaggedData& Tagged : Context->InputData.GetInputsByPin(MedievalVillage::Parameters::LandscapePin))
+                {
+                    if (const UPCGLandscapeData* Landscape = Cast<UPCGLandscapeData>(Tagged.Data.Get()))
+                    {
+                        for (const TSoftObjectPtr<ALandscapeProxy>& Proxy : Landscape->Landscapes) if (ALandscapeProxy* Loaded = Proxy.LoadSynchronous()) Landscapes.Add(Loaded);
+                    }
+                }
+            }
+            if (Landscapes.IsEmpty() && Layout.LandscapeMode != MedievalVillage::Layout::ELandscapeMode::None)
+            {
+                UWorld* World = Target ? Target->GetWorld() : (Context->ExecutionSource.Get() ? Context->ExecutionSource->GetExecutionState().GetWorld() : nullptr);
+                MedievalVillage::Terrain::FindLandscapes(World, Landscapes);
+            }
+            if (Landscapes.IsEmpty() && Layout.LandscapeMode != MedievalVillage::Layout::ELandscapeMode::None) Layout.bHideGroundOnLandscape = false;
+            std::vector<MedievalVillage::Layout::FItem> Built;
+            MedievalVillage::Layout::Build(Layout, [&Built](const MedievalVillage::Layout::FItem& Item) { Built.push_back(Item); });
+            if (Layout.LandscapeMode != MedievalVillage::Layout::ELandscapeMode::None && !Landscapes.IsEmpty())
+            {
+                MedievalVillage::Layout::ProjectTerrain(Layout, Built, [&](float X, float Y, float& Z) { return MedievalVillage::Terrain::SampleLayoutHeight(Landscapes, SourceTransform, X, Y, Z); });
+            }
+            TArray<MedievalVillage::Layout::FItem> Items;
+            Items.Reserve(static_cast<int32>(Built.size()));
+            for (const MedievalVillage::Layout::FItem& Item : Built) Items.Add(Item);
 
             UPCGBasePointData* PointData = FPCGContext::NewPointData_AnyThread(Context);
             check(PointData);
-            PointData->TargetActor = Context->GetTypedExecutionTarget<AActor>();
+            PointData->TargetActor = Target;
             PointData->SetNumPoints(Items.Num(), false);
             PointData->AllocateProperties(EPCGPointNativeProperties::All);
 
@@ -254,7 +401,11 @@ namespace
             FPCGMetadataAttribute<FName>* RoleAttribute = Metadata->CreateAttribute<FName>(MedievalVillage::Parameters::RoleAttribute, NAME_None, false, true);
             FPCGMetadataAttribute<int32>* ItemSeedAttribute = Metadata->CreateAttribute<int32>(MedievalVillage::Parameters::ItemSeedAttribute, 0, false, true);
             FPCGMetadataAttribute<int32>* DistrictAttribute = Metadata->CreateAttribute<int32>(MedievalVillage::Parameters::DistrictAttribute, 0, false, true);
-            check(MeshAttribute && MaterialAttribute && RoleAttribute && ItemSeedAttribute && DistrictAttribute);
+            FPCGMetadataAttribute<int32>* HouseIndexAttribute = Metadata->CreateAttribute<int32>(MedievalVillage::Parameters::HouseIndexAttribute, -1, false, true);
+            FPCGMetadataAttribute<int32>* HouseVariantAttribute = Metadata->CreateAttribute<int32>(MedievalVillage::Parameters::HouseVariantAttribute, 0, false, true);
+            FPCGMetadataAttribute<FName>* DistrictTypeAttribute = Metadata->CreateAttribute<FName>(MedievalVillage::Parameters::DistrictTypeAttribute, NAME_None, false, true);
+            FPCGMetadataAttribute<int32>* SplineGeneratedAttribute = Metadata->CreateAttribute<int32>(MedievalVillage::Parameters::SplineGeneratedAttribute, 0, false, true);
+            check(MeshAttribute && MaterialAttribute && RoleAttribute && ItemSeedAttribute && DistrictAttribute && HouseIndexAttribute && HouseVariantAttribute && DistrictTypeAttribute && SplineGeneratedAttribute);
 
             auto Transforms = PointData->GetTransformValueRange(false);
             auto Densities = PointData->GetDensityValueRange(false);
@@ -270,7 +421,12 @@ namespace
                 const MedievalVillage::Layout::FItem& Item = Items[Index];
                 const FVector Location(Item.Location.X, Item.Location.Y, Item.Location.Z);
                 const FVector Scale(Item.Scale.X, Item.Scale.Y, Item.Scale.Z);
-                const FTransform Local(FRotator(Item.Pitch, Item.Yaw, Item.Roll), Location, Scale);
+                FTransform Local(FRotator(Item.Pitch, Item.Yaw, Item.Roll), Location, Scale);
+                if (Item.TerrainNormal.Z < 0.99999f)
+                {
+                    const FVector Normal(Item.TerrainNormal.X, Item.TerrainNormal.Y, Item.TerrainNormal.Z);
+                    Local.SetRotation(FQuat::FindBetweenNormals(FVector::UpVector, Normal) * Local.GetRotation());
+                }
                 Transforms[Index] = Local * SourceTransform;
                 Densities[Index] = 1.0f;
                 BoundsMin[Index] = FVector(-50.0f);
@@ -284,18 +440,29 @@ namespace
                 Entries[Index] = Entry;
 
                 bool bCustomMesh = false;
-                const FSoftObjectPath Mesh = ResolveMesh(*Settings, Item.Role, bCustomMesh);
+                const FSoftObjectPath Mesh = ResolveMesh(*Settings, Item, bCustomMesh);
                 MeshAttribute->SetValue(Entry, Mesh);
-                MaterialAttribute->SetValue(Entry, ResolveMaterial(*Settings, Item.Role, bCustomMesh));
+                MaterialAttribute->SetValue(Entry, ResolveMaterial(*Settings, Layout, Item, bCustomMesh));
                 RoleAttribute->SetValue(Entry, FName(MedievalVillage::Layout::RoleName(Item.Role)));
                 ItemSeedAttribute->SetValue(Entry, Item.Seed);
                 DistrictAttribute->SetValue(Entry, Item.District);
+                HouseIndexAttribute->SetValue(Entry, Item.HouseIndex);
+                HouseVariantAttribute->SetValue(Entry, Item.HouseVariant);
+                DistrictTypeAttribute->SetValue(Entry, FName(MedievalVillage::Layout::DistrictTypeName(Item.DistrictType)));
+                SplineGeneratedAttribute->SetValue(Entry, Item.bSplineGenerated ? 1 : 0);
             }
 
             FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
             Output.Data = PointData;
             Output.Pin = PCGPinConstants::DefaultOutputLabel;
             return true;
+        }
+
+        // Spline components and Landscape data are read on the game thread.
+        virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override
+        {
+            const UPCGMedievalVillageSettings* Settings = Context ? Context->GetInputSettings<UPCGMedievalVillageSettings>() : nullptr;
+            return Settings && (Settings->UseStreetSplines || Settings->UseStreetSpline2 || Settings->UseStreetSpline3 || Settings->UseStreamSpline || Settings->LandscapeMode != EVillageLandscapeMode::None);
         }
 
         // The execution source transform and target actor are dependencies of this node.
@@ -319,6 +486,15 @@ UPCGMedievalVillageSettings::UPCGMedievalVillageSettings()
     MetalMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(MedievalVillage::Parameters::MaterialMetal));
     VeinMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(MedievalVillage::Parameters::MaterialVein));
     WindowMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(MedievalVillage::Parameters::MaterialWindow));
+}
+
+TArray<FPCGPinProperties> UPCGMedievalVillageSettings::InputPinProperties() const
+{
+    return {
+        FPCGPinProperties(MedievalVillage::Parameters::StreetSplinePin, EPCGDataType::PolyLine, true, true, NSLOCTEXT("MedievalVillage", "StreetsPin", "Optional street splines; multiple inputs are supported.")),
+        FPCGPinProperties(MedievalVillage::Parameters::StreamSplinePin, EPCGDataType::PolyLine, false, false, NSLOCTEXT("MedievalVillage", "StreamPin", "Optional stream spline; overrides the attached stream if present.")),
+        FPCGPinProperties(MedievalVillage::Parameters::LandscapePin, EPCGDataType::Landscape, false, true, NSLOCTEXT("MedievalVillage", "LandscapePin", "Optional Landscape; an explicit LandscapeActor takes precedence."))
+    };
 }
 
 TArray<FPCGPinProperties> UPCGMedievalVillageSettings::OutputPinProperties() const

@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -39,7 +40,9 @@ namespace
     {
         return A.Role == B.Role && Same(A.Location, B.Location) && Same(A.Scale, B.Scale) &&
             Close(A.Pitch, B.Pitch) && Close(A.Yaw, B.Yaw) && Close(A.Roll, B.Roll) &&
-            A.Seed == B.Seed && A.District == B.District;
+            A.Seed == B.Seed && A.District == B.District && A.HouseIndex == B.HouseIndex && Same(A.HouseAnchor, B.HouseAnchor) &&
+            A.HouseVariant == B.HouseVariant && A.DistrictType == B.DistrictType && A.bSplineGenerated == B.bSplineGenerated &&
+            Same(A.TerrainNormal, B.TerrainNormal) && Close(A.SplineOffset, B.SplineOffset);
     }
 
     bool Same(const std::vector<L::FItem>& A, const std::vector<L::FItem>& B)
@@ -126,12 +129,14 @@ namespace
         {L::EFormat::CityCapitalVertical, "CityCapitalVertical", 72, 4, 3},
         {L::EFormat::TownGovernorate, "TownGovernorate", 24, 2, 2},
         {L::EFormat::CityGovernorateFactory, "CityGovernorateFactory", 48, 4, 3},
-        {L::EFormat::VillageSteppeMill, "VillageSteppeMill", 6, 0, 1}
+        {L::EFormat::VillageSteppeMill, "VillageSteppeMill", 6, 0, 1},
+        {L::EFormat::CityWaltConcentric, "CityWaltConcentric", 1200, 3, 3},
+        {L::EFormat::CityPristanFan, "CityPristanFan", 1200, 3, 3}
     };
 
     void TestFormats()
     {
-        Expect(sizeof(Formats) / sizeof(Formats[0]) == static_cast<std::size_t>(L::EFormat::Count), "39 formats");
+        Expect(sizeof(Formats) / sizeof(Formats[0]) == static_cast<std::size_t>(L::EFormat::Count), "41 formats");
         for (std::size_t Index = 0; Index < sizeof(Formats) / sizeof(Formats[0]); ++Index)
         {
             const FFormatCase& Test = Formats[Index];
@@ -143,7 +148,7 @@ namespace
             Expect(Safe.HouseCount == Test.Houses, (Label + ": default houses").c_str());
             Expect(Safe.DistrictCount == Test.Districts, (Label + ": default districts").c_str());
             Expect(L::FloorsFor(Safe) == Test.Floors, (Label + ": floors").c_str());
-            Expect(Close(Safe.Radius, L::IsVillage(Test.Format) ? 1800.0f : (L::IsTown(Test.Format) ? 3200.0f : (L::IsCapital(Test.Format) ? 6500.0f : 5000.0f))), (Label + ": radius").c_str());
+            Expect(Close(Safe.Radius, L::IsVillage(Test.Format) ? 1800.0f : (L::IsTown(Test.Format) ? 3200.0f : (L::IsLargeCityFormat(Test.Format) ? 75000.0f : (L::IsCapital(Test.Format) ? 6500.0f : 5000.0f)))), (Label + ": radius").c_str());
             const std::vector<L::FItem> Items = Build(S);
             Expect(!Items.empty(), (Label + ": non-empty").c_str());
             Expect(Houses(Items) == Test.Houses, (Label + ": emitted house count").c_str());
@@ -443,6 +448,229 @@ namespace
         S.LayoutJitter = std::numeric_limits<float>::quiet_NaN(); Expect(Close(L::Sanitize(S).LayoutJitter, 1.0f), "nonfinite jitter resets to one");
     }
 
+    bool InfrastructureSame(const std::vector<L::FItem>& A, const std::vector<L::FItem>& B)
+    {
+        std::vector<L::FItem> X, Y;
+        const auto IsInfrastructure = [](L::ERole Role) { return Role == L::ERole::Road || Role == L::ERole::CityWall || Role == L::ERole::CityGate || Role == L::ERole::CityTower || Role == L::ERole::Water || Role == L::ERole::CanalBank || Role == L::ERole::Bridge || Role == L::ERole::Dock; };
+        for (const L::FItem& Item : A) if (IsInfrastructure(Item.Role)) X.push_back(Item);
+        for (const L::FItem& Item : B) if (IsInfrastructure(Item.Role)) Y.push_back(Item);
+        return Same(X, Y);
+    }
+
+    bool HousesClearHarborCanals(const std::vector<L::FItem>& Items, float Radius)
+    {
+        const L::FVector3 Center = L::HarborCenter(Radius);
+        for (const L::FItem& Item : Items)
+        {
+            if (Item.Role != L::ERole::Wall && Item.Role != L::ERole::House) continue;
+            const float X = Item.Location.X - Center.X, Y = Item.Location.Y - Center.Y;
+            const float Distance = std::sqrt(X * X + Y * Y);
+            const float Angle = L::Degrees(std::atan2(Y, X));
+            if (Distance < 0.08f * Radius || Distance > 0.78f * Radius) continue;
+            for (int Index = 1; Index < 6; ++Index)
+            {
+                const float Delta = (Angle - L::HarborEdges[Index]) * L::Pi / 180.0f;
+                if (std::abs(std::sin(Delta)) * Distance < L::HarborCanalWidth(Radius) * 0.5f + 100.0f) return false;
+            }
+        }
+        return true;
+    }
+
+    void TestLargeCities()
+    {
+        for (L::EFormat Format : {L::EFormat::CityWaltConcentric, L::EFormat::CityPristanFan})
+        {
+            L::FSettings S; S.Format = Format;
+            const L::FSettings Default = L::Sanitize(S);
+            Expect(Default.HouseCount == 1200 && Default.DistrictCount == 3 && Close(Default.Radius, 75000.0f), "large city reference defaults");
+            S.Radius = 50000.0f; Expect(L::Sanitize(S).HouseCount == 533, "1 km large city default density");
+            S.Radius = 100000.0f; Expect(L::Sanitize(S).HouseCount == 2133, "2 km large city default density");
+            S.HouseCount = 5000; Expect(L::Sanitize(S).HouseCount == 2400, "large city house limit");
+            S.HouseCount = 2400; S.bDetails = S.bProps = false; Expect(Houses(Build(S)) == 2400 && AllFinite(Build(S)), "large city maximum remains finite");
+            S = {}; S.Format = Format; S.HouseCount = 120; S.LayoutJitter = 0.0f;
+            const auto Exact = Build(S);
+            S.LayoutJitter = 1.0f; const auto Jitter = Build(S);
+            Expect(HousesMoved(Exact, Jitter) && InfrastructureSame(Exact, Jitter), "large city jitter changes houses but not infrastructure");
+            S.bHouseWhole = true; const auto Whole = Build(S);
+            Expect(Houses(Whole) == 120 && Count(Whole, L::ERole::House) == 120 && Count(Whole, L::ERole::Wall) == 0 && Count(Whole, L::ERole::Roof) == 0, "large city whole houses replace fallback parts");
+            S = {}; S.Format = Format; S.HouseCount = 0; S.bCityWalls = false; S.bRoads = false; S.bWater = false; S.bRail = false; S.bCityLandmarks = false; S.bTrees = false; S.bProps = false; S.bVeins = false;
+            const auto Empty = Build(S);
+            Expect(Houses(Empty) == 0 && Count(Empty, L::ERole::Ground) == 1 && Count(Empty, L::ERole::Road) == 0 && Count(Empty, L::ERole::CityWall) == 0 && Count(Empty, L::ERole::Water) == 0, "large city feature switches preserve only enabled infrastructure");
+            S.bGround = false; Expect(Count(Build(S), L::ERole::DistrictGround) == 0, "large city ground switch suppresses district surfaces");
+        }
+
+        L::FSettings S; S.Format = L::EFormat::CityWaltConcentric; S.HouseCount = 240; S.Radius = 75000.0f; S.LayoutJitter = 0.0f;
+        auto Items = Build(S);
+        Expect(Count(Items, L::ERole::Spire) == 1 && Count(Items, L::ERole::CityGate) >= 12 && Count(Items, L::ERole::CityTower) >= 28 && Count(Items, L::ERole::DistrictPlaza) == 3 && Has(Items, L::ERole::Road) && Has(Items, L::ERole::MarketStall), "Walt has triple walls, bastions, gates, plazas and market");
+        bool bInner = false, bMiddle = false, bOuter = false, bTall = false, bCitadel = false, bOval = false;
+        int Zones[3] = {0, 0, 0};
+        for (const L::FItem& Item : Items)
+        {
+            if (Item.Role == L::ERole::CityWall)
+            {
+                const float Radius = std::sqrt(Item.Location.X * Item.Location.X + Item.Location.Y * Item.Location.Y / (L::WaltAspect * L::WaltAspect)) / S.Radius;
+                bCitadel |= std::abs(Radius - 0.15f) < 0.02f;
+                bInner |= std::abs(Radius - 0.36f) < 0.03f;
+                bMiddle |= std::abs(Radius - 0.68f) < 0.03f;
+                bOuter |= Radius > 0.91f && Radius < 1.01f;
+            }
+            if (Item.Role == L::ERole::Spire) bTall = Close(Item.Scale.Z, 120.0f);
+            if (Item.Role == L::ERole::Ground) bOval = Close(Item.Scale.Y / Item.Scale.X, L::WaltAspect);
+            if (Item.Role == L::ERole::DistrictGround && Item.District >= 0 && Item.District < 3) ++Zones[Item.District];
+        }
+        Expect(bInner && bMiddle && bOuter && bCitadel, "Walt wall belts, citadel and outer bastions are distinct");
+        Expect(bOval && Count(Items, L::ERole::DistrictGround) == 20 && Zones[0] > 0 && Zones[1] > 0 && Zones[2] > 0, "Walt oval ground has distinct cold, central and red surfaces");
+        const L::FSettings Walt = L::Sanitize(S);
+        Expect(L::LargeCityZone(Walt, {-0.60f * S.Radius, 0.10f * S.Radius}) == 0 && L::LargeCityZone(Walt, {0.0f, 0.30f * S.Radius}) == 1 && L::LargeCityZone(Walt, {0.60f * S.Radius, 0.10f * S.Radius}) == 2, "Walt palette follows left, center and right reference zones");
+        Expect(bTall, "large Walt spire is 120 m");
+        S.bSpireWhole = true; S.bLandmarkWhole = true; Items = Build(S);
+        Expect(Count(Items, L::ERole::Spire) == 1 && Count(Items, L::ERole::Landmark) == 0 && Count(Items, L::ERole::MetalCore) == 0, "large Walt specific spire takes precedence");
+        S.bSpireWhole = false; Items = Build(S);
+        Expect(Count(Items, L::ERole::Landmark) == 1 && Count(Items, L::ERole::Spire) == 0, "large Walt legacy landmark remains available");
+
+        S = {}; S.Format = L::EFormat::CityPristanFan; S.HouseCount = 1200; S.Radius = 75000.0f; S.LayoutJitter = 0.0f;
+        Items = Build(S);
+        Expect(Count(Items, L::ERole::Water) == 6 && Count(Items, L::ERole::CanalBank) == 11 && Count(Items, L::ERole::Bridge) >= 15 && Count(Items, L::ERole::Dock) == 5, "Pristan has basin, five fan canals, banks, bridges and docks");
+        Expect(Count(Items, L::ERole::Crane) == 3 && Count(Items, L::ERole::FireRedoubt) == 2 && Count(Items, L::ERole::Station) == 1 && Count(Items, L::ERole::Rail) == 2 && Count(Items, L::ERole::Ferry) == 1, "Pristan has port infrastructure and rail");
+        Expect(Count(Items, L::ERole::DistrictPlaza) == 3 && Count(Items, L::ERole::MarketStall) == 8 && Has(Items, L::ERole::Boardwalk) && Has(Items, L::ERole::Industrial, 4), "Pristan has district plazas, fish market, boardwalk and warehouses");
+        Expect(HousesClearHarborCanals(Items, 75000.0f), "Pristan housing stays off canal corridors");
+        Expect(L::HarborGridCount(1200) == 64 && Count(Items, L::ERole::DistrictGround) == 1, "Pristan has 64 grid homes and a red district surface");
+        int Grid = 0, GridX[8] = {}, GridY[8] = {};
+        for (const L::FItem& Item : Items)
+        {
+            if ((Item.Role == L::ERole::Wall || Item.Role == L::ERole::House) && L::InHarborGrid(S.Radius, Item.Location))
+            {
+                ++Grid;
+                const int X = static_cast<int>(std::floor((Item.Location.X / S.Radius - 0.32f) / 0.29f * 7.0f + 0.5f));
+                const int Y = static_cast<int>(std::floor((Item.Location.Y / S.Radius - 0.05f) / 0.30f * 7.0f + 0.5f));
+                if (X >= 0 && X < 8 && Y >= 0 && Y < 8) { ++GridX[X]; ++GridY[Y]; }
+                Expect(Close(Item.Yaw, 0.0f) && Item.District == 2, "Pristan rectangular district homes align and belong to district two");
+            }
+        }
+        bool bGrid = Grid == 64;
+        for (int Index = 0; Index < 8; ++Index) bGrid = bGrid && GridX[Index] == 8 && GridY[Index] == 8;
+        Expect(bGrid, "Pristan red district is a rectangular eight by eight grid");
+        const L::FSettings Harbor = L::Sanitize(S);
+        Expect(L::LargeCityZone(Harbor, {0.45f * S.Radius, 0.20f * S.Radius}) == 2 && L::LargeCityZone(Harbor, {-0.10f * S.Radius, 0.20f * S.Radius}) == -1, "Pristan red palette is limited to the right-hand rectangle");
+        S.LayoutJitter = 1.0f; Items = Build(S);
+        Expect(HousesClearHarborCanals(Items, 75000.0f), "Pristan jitter preserves canal clearance");
+        int JitterGrid = 0;
+        for (const L::FItem& Item : Items) if ((Item.Role == L::ERole::Wall || Item.Role == L::ERole::House) && L::InHarborGrid(S.Radius, Item.Location)) ++JitterGrid;
+        Expect(JitterGrid == 64, "Pristan jitter preserves rectangular district clearance");
+        S.bWater = false; Items = Build(S);
+        Expect(Count(Items, L::ERole::Water) == 0 && Count(Items, L::ERole::CanalBank) == 0 && Count(Items, L::ERole::Bridge) == 0 && Count(Items, L::ERole::Dock) == 0 && Count(Items, L::ERole::Ferry) == 0 && Count(Items, L::ERole::Boardwalk) == 0, "Pristan water switch suppresses all harbor infrastructure");
+        S.bWater = true; S.bCraneWhole = S.bFireRedoubtWhole = S.bStationWhole = true; S.bLandmarkWhole = true; Items = Build(S);
+        Expect(Count(Items, L::ERole::Crane) == 3 && Count(Items, L::ERole::FireRedoubt) == 2 && Count(Items, L::ERole::Station) == 1 && Count(Items, L::ERole::Mast) == 0 && Count(Items, L::ERole::Landmark) == 1, "Pristan whole meshes preserve counts and suppress station detail");
+        for (const L::FItem& Item : Items) if (Item.Role == L::ERole::Crane || Item.Role == L::ERole::FireRedoubt || Item.Role == L::ERole::Station) Expect(Same(Item.Scale, {1.0f, 1.0f, 1.0f}), "Pristan whole infrastructure uses unit scale");
+
+        for (const auto& Pair : {std::pair<L::EFormat, L::EFormat>{L::EFormat::CityConcentric, L::EFormat::CityWaltConcentric}, std::pair<L::EFormat, L::EFormat>{L::EFormat::CityCanal, L::EFormat::CityPristanFan}})
+        {
+            S = {}; S.Format = Pair.first; S.Radius = 50000.0f; S.DistrictCount = 3; S.HouseCount = 120;
+            const auto LegacyLarge = Build(S);
+            S.Format = Pair.second; const auto Dedicated = Build(S);
+            Expect(Same(LegacyLarge, Dedicated), "legacy large-radius mode matches dedicated preset");
+            S = {}; S.Format = Pair.first; S.HouseCount = 500; const L::FSettings Auto = L::Sanitize(S);
+            Expect(L::IsLargeCity(Auto) && Close(Auto.Radius, 75000.0f) && Auto.HouseCount == 500, "legacy high house count opts into large radius");
+            S.Radius = 5000.0f; S.HouseCount = 500; Expect(L::Sanitize(S).HouseCount == 160, "legacy compact mode retains 160 house cap");
+        }
+    }
+
+    void TestEnvironmentSplines()
+    {
+        L::FSettings S; S.bUseStreetSplines = true; S.bReplaceProceduralRoads = true;
+        S.Streets.push_back({{{-3000.0f, 0.0f, 0.0f}, {3000.0f, 0.0f, 0.0f}}, false});
+        S.bUseStreamSpline = true; S.bReplaceProceduralWater = true; S.Stream = {{{0.0f, -3000.0f, 0.0f}, {0.0f, 3000.0f, 0.0f}}, false};
+        const auto Items = Build(S);
+        Expect(Houses(Items) == 8 && Count(Items, L::ERole::Road) == 1 && Count(Items, L::ERole::Water) == 1 && Count(Items, L::ERole::CanalBank) == 2 && Count(Items, L::ERole::Bridge) == 1, "spline replacement produces roads, stream, banks and a bridge");
+        bool bSpline = true, bHousesClear = true, bTreesClear = true;
+        for (const L::FItem& Item : Items)
+        {
+            if (Item.Role == L::ERole::Road || Item.Role == L::ERole::Water || Item.Role == L::ERole::CanalBank || Item.Role == L::ERole::Bridge) bSpline = bSpline && Item.bSplineGenerated;
+            if (L::IsPrimaryHouse(Item.Role) && Item.HouseIndex >= 0) bHousesClear = bHousesClear && !L::PathBlocked(S, Item.HouseAnchor, 200.0f + S.HousePathClearance);
+            if (L::IsTreeRoot(Item.Role)) bTreesClear = bTreesClear && !L::PathBlocked(S, Item.Location, 160.0f * S.TreeScale);
+        }
+        Expect(bSpline && bHousesClear && bTreesClear, "spline metadata and house/tree clearance are preserved");
+        S.bReplaceProceduralRoads = false; S.bUseStreamSpline = false;
+        Expect(Count(Build(S), L::ERole::Road) == 3, "spline roads are additive unless replacement is enabled");
+        S.Streets.clear(); S.Streets.push_back({{{-500.0f, -500.0f, 0.0f}, {500.0f, -500.0f, 0.0f}, {500.0f, 500.0f, 0.0f}, {-500.0f, 500.0f, 0.0f}}, true});
+        S.bReplaceProceduralRoads = true;
+        Expect(Count(Build(S), L::ERole::Road) == 4, "closed street spline emits its closing segment");
+        S.bRoads = false; Expect(Count(Build(S), L::ERole::Road) == 0, "road feature switch also suppresses spline roads");
+        S.bRoads = true; S.Streets = {{{{0.0f, 0.0f, 0.0f}, {std::numeric_limits<float>::infinity(), 1.0f, 0.0f}, {2.0f, 2.0f, 0.0f}}, false}};
+        Expect(!L::ValidPath(S.Streets[0]) && Count(Build(S), L::ERole::Road) == 2 && AllFinite(Build(S)), "invalid spline samples are rejected without removing procedural roads or emitting non-finite geometry");
+    }
+
+    void TestTerrainProjectionAndDeformation()
+    {
+        L::FSettings S; S.LandscapeMode = L::ELandscapeMode::Snap; S.LandscapeOffset = 10.0f;
+        std::vector<L::FItem> Items;
+        Items.push_back(L::PathItem(S, L::ERole::Road, {0.0f, 0.0f, 900.0f}, {1000.0f, 0.0f, 900.0f}, 180.0f, 10.0f, 1, 3.0f));
+        L::ProjectTerrain(S, Items, [](float, float, float& Z) { Z = 1000.0f; return true; });
+        Expect(Close(Items[0].Location.Z, 1013.0f) && Close(Items[0].Pitch, 0.0f), "spline Z is not double-applied in Snap mode");
+        S.LandscapeMode = L::ELandscapeMode::Conform; Items.clear();
+        Items.push_back(L::PathItem(S, L::ERole::Road, {0.0f, 0.0f, 900.0f}, {1000.0f, 0.0f, 900.0f}, 180.0f, 10.0f, 1, 3.0f));
+        L::ProjectTerrain(S, Items, [](float X, float Y, float& Z) { Z = 0.1f * X + 0.2f * Y; return true; });
+        Expect(Close(Items[0].Location.Z, 63.0f) && Close(Items[0].Pitch, L::Degrees(std::atan(0.1f))) && Items[0].Scale.X > 10.0f, "Conform follows terrain slope and compensates segment length");
+        Items.clear(); Items.push_back({L::ERole::House, {100.0f, 100.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, 0.0f, 0.0f, 0.0f, 1, 0, 3, {100.0f, 100.0f, 0.0f}});
+        L::ProjectTerrain(S, Items, [](float X, float Y, float& Z) { Z = 0.1f * X + 0.2f * Y; return true; });
+        const float Length = std::sqrt(1.05f);
+        Expect(Close(Items[0].Location.Z, 40.0f) && Close(Items[0].TerrainNormal.X, -0.1f / Length) && Close(Items[0].TerrainNormal.Y, -0.2f / Length), "house terrain normal and anchor height match the slope");
+        int Samples = 0; Items.clear();
+        Items.push_back({L::ERole::Wall, {100.0f, 100.0f, 100.0f}, {4.0f, 3.5f, 2.0f}, 0.0f, 0.0f, 0.0f, 1, 0, 3, {100.0f, 100.0f, 0.0f}});
+        Items.push_back({L::ERole::Roof, {100.0f, 100.0f, 250.0f}, {4.0f, 2.0f, 0.2f}, 0.0f, 0.0f, 0.0f, 2, 0, 3, {100.0f, 100.0f, 0.0f}});
+        L::ProjectTerrain(S, Items, [&Samples](float X, float Y, float& Z) { ++Samples; Z = 0.1f * X + 0.2f * Y; return true; });
+        Expect(Samples == 5 && Close(Items[0].Location.Z, 140.0f) && Close(Items[1].Location.Z, 290.0f), "house parts share cached anchor and slope samples");
+        Items.clear(); Items.push_back({L::ERole::House, {100.0f, 100.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, 0.0f, 0.0f, 0.0f, 1, 0, 3, {100.0f, 100.0f, 0.0f}});
+        S.MaxSlopeDegrees = 5.0f; Items[0].TerrainNormal = {0.0f, 0.0f, 1.0f}; Items[0].Location.Z = 0.0f; Items[0].HouseAnchor.Z = 0.0f;
+        L::ProjectTerrain(S, Items, [](float X, float Y, float& Z) { Z = 0.1f * X + 0.2f * Y; return true; });
+        Expect(Close(Items[0].TerrainNormal.Z, 1.0f), "steep slopes keep houses upright above the configured limit");
+        S = {}; S.DeformationMode = L::EDeformationMode::BuildingPads; S.bRoads = false;
+        Items.clear(); Items.push_back({L::ERole::House, {0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, 0.0f, 0.0f, 0.0f, 1, 0, 0, {0.0f, 0.0f, 0.0f}});
+        const L::FTerrainIndex Index(S, Items);
+        const auto Sample = [](float, float) { return 100.0f; };
+        const auto Indexed = L::EvaluateTerrain(S, Items, {0.0f, 0.0f, 0.0f}, Sample, 100.0f, &Index);
+        const auto Brute = L::EvaluateTerrain(S, Items, {0.0f, 0.0f, 0.0f}, Sample, 100.0f);
+        Expect(Indexed.Weight > 0.0f && Close(Indexed.Target, Brute.Target) && Indexed.Priority == 4, "building pad influence matches indexed and brute evaluation");
+    }
+
+    void TestDistrictMeshesAndHistoricalLayout()
+    {
+        L::FSettings S; S.Format = L::EFormat::CityGrid; S.HouseCount = 24; S.DistrictCount = 4; S.DistrictTypes[0] = L::EDistrictType::Noble; S.DistrictHouseMeshes[0] = true;
+        auto Items = Build(S);
+        bool bDistrict = true;
+        for (const L::FItem& Item : Items) if (Item.HouseIndex >= 0)
+        {
+            if (Item.District == 0) bDistrict = bDistrict && Item.Role != L::ERole::Wall && Item.DistrictType == L::EDistrictType::Noble && Item.HouseVariant == -1;
+        }
+        Expect(bDistrict && Count(Items, L::ERole::House) > 0 && Count(Items, L::ERole::Wall) > 0, "district meshes and types are independent per district");
+        S.HouseVariants[0] = true; S.HouseVariants[2] = true; Items = Build(S);
+        bool bVariants = true;
+        for (const L::FItem& Item : Items) if (Item.HouseIndex >= 0 && Item.District != 0) bVariants = bVariants && (Item.HouseVariant == 1 || Item.HouseVariant == 3);
+        Expect(bVariants && Count(Items, L::ERole::House) == 24, "house variants are deterministic and district meshes take priority");
+        S = {}; S.bHistoricalLayout = true; S.bAlignHousesToStreets = true; S.bRoads = true;
+        Items.clear();
+        Items.push_back({L::ERole::Road, {0.0f, 0.0f, 0.0f}, {10.0f, 1.8f, 0.1f}, 0.0f, 0.0f, 0.0f, 1, 0});
+        Items.push_back({L::ERole::Wall, {0.0f, 0.0f, 100.0f}, {4.0f, 3.5f, 2.0f}, 0.0f, 0.0f, 0.0f, 2, 0, 1, {0.0f, 0.0f, 0.0f}});
+        Items.push_back({L::ERole::Roof, {0.0f, 0.0f, 250.0f}, {4.0f, 2.0f, 0.2f}, 0.0f, 0.0f, 0.0f, 3, 0, 1, {0.0f, 0.0f, 0.0f}});
+        L::RelocateHouses(S, Items);
+        Expect(L::Distance2D(Items[1].HouseAnchor, {0.0f, 0.0f, 0.0f}) > 0.0f && Close(Items[2].Location.Z - Items[1].Location.Z, 150.0f) && Close(Items[2].Yaw, Items[1].Yaw), "historical layout relocates the whole house away from procedural roads");
+        S = {}; const auto Default = Build(S); S.bHistoricalLayout = true; const auto Historical = Build(S);
+        Expect(!Same(Default, Historical), "historical layout changes tree and house placement only when enabled");
+        S = {}; S.DistrictHouseMeshes[0] = true; Items.clear();
+        Items.push_back({L::ERole::Wall, {0.0f, 0.0f, 100.0f}, {4.0f, 3.5f, 2.0f}, 0.0f, 0.0f, 0.0f, 1, 0, 1, {0.0f, 0.0f, 0.0f}});
+        Items.push_back({L::ERole::Roof, {0.0f, 0.0f, 250.0f}, {4.0f, 2.0f, 0.2f}, 0.0f, 0.0f, 0.0f, 2, 0, 1, {0.0f, 0.0f, 0.0f}});
+        L::NormalizeHouseMeshes(S, Items);
+        Expect(Count(Items, L::ERole::House) == 1 && Count(Items, L::ERole::Wall) == 0 && Count(Items, L::ERole::Roof) == 0, "relocated houses adopt a district whole mesh without leftover fallback parts");
+        S.DistrictHouseMeshes[0] = false; Items.clear();
+        Items.push_back({L::ERole::House, {0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, 0.0f, 0.0f, 0.0f, 1, 0, 1, {0.0f, 0.0f, 0.0f}});
+        L::NormalizeHouseMeshes(S, Items);
+        Expect(Count(Items, L::ERole::Wall) == 1 && Count(Items, L::ERole::Roof) == 2, "relocated houses restore fallback parts when leaving a district mesh");
+        S = {}; S.Format = L::EFormat::CityGrid; S.HouseCount = 1; S.DistrictHouseMeshes[0] = true; S.bHouseFloorWhole = true; S.bHouseRoofWhole = true;
+        Items.clear(); Items.push_back({L::ERole::House, {0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, 0.0f, 0.0f, 0.0f, 1, 1, 0, {0.0f, 0.0f, 0.0f}});
+        L::NormalizeHouseMeshes(S, Items);
+        Expect(Count(Items, L::ERole::House) == 1 && Count(Items, L::ERole::HouseFloor) == 2 && Count(Items, L::ERole::HouseRoof) == 1, "relocated houses leaving a district mesh restore modular city floors and roof");
+    }
+
     void TestSanitizeAndExtremeValues()
     {
         L::FSettings S;
@@ -454,11 +682,14 @@ namespace
         S.DistrictCount = 99;
         S.CityFloors = 100;
         S.StreetWidth = -10.0f;
+        S.LandscapeOffset = std::numeric_limits<float>::infinity(); S.LandscapeSampleStep = -1.0f; S.MaxSlopeDegrees = 100.0f; S.SplineSampleStep = 10000.0f; S.StreamWidth = -1.0f;
         const L::FSettings Safe = L::Sanitize(S);
         Expect(Safe.Format == L::EFormat::VillageRing, "invalid format falls back");
         Expect(Safe.HouseCount == 160 && Safe.TreeCount == 0, "count clamps");
         Expect(Close(Safe.Radius, 1800.0f) && Close(Safe.HouseScale, 1.0f), "non-finite input fallback");
         Expect(Safe.DistrictCount == 8 && Safe.CityFloors == 8 && Close(Safe.StreetWidth, 80.0f), "district floor and street clamps");
+        Expect(Close(Safe.LandscapeOffset, 0.0f) && Close(Safe.LandscapeSampleStep, 25.0f) && Close(Safe.MaxSlopeDegrees, 60.0f) && Close(Safe.SplineSampleStep, 2000.0f) && Close(Safe.StreamWidth, 50.0f), "environment parameters clamp to safe limits");
+        Expect(Close(L::FitScale(0.5f, 100.0f, true), 1.0f) && Close(L::FitScale(0.5f, 100.0f, false), 0.25f), "realistic scale has a minimum while legacy mode can shrink");
         Expect(AllFinite(Build(S)), "extreme input remains finite");
         S = {};
         S.Format = L::EFormat::CityCapital;
@@ -488,6 +719,10 @@ int main()
     TestCanonicalInfrastructure();
     TestCanonicalSwitchesAndWholeMeshes();
     TestJitterRolesAndDenseFormats();
+    TestLargeCities();
+    TestEnvironmentSplines();
+    TestTerrainProjectionAndDeformation();
+    TestDistrictMeshesAndHistoricalLayout();
     TestSanitizeAndExtremeValues();
     std::cout << Assertions << " assertions, " << Failures << " failures\n";
     return Failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

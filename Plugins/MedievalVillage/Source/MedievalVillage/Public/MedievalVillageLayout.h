@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 // This header deliberately depends only on the C++ standard library. It is the
 // same layout kernel used by the Unreal PCG element and the standalone tests.
@@ -22,7 +24,7 @@ namespace MedievalVillage::Layout
         CityWall, CityGate, CityTower, DistrictPlaza, Landmark, Rail, RailSleeper,
         Water, Bridge, Dock, MarketStall, Chapel, Industrial, Civic, Vein, CanalBank, Terrace, FenceRail,
         Station, Platform, Crane, Kiln, Field, Boardwalk, Mast, Ferry, FireRedoubt, Spire, Mill, Mine, Hospital,
-        VeinRoot, Ice, Lake, Island, Stilt, Mushroom, MetalCore, Cistern, Oko, Count
+        VeinRoot, Ice, Lake, Island, Stilt, Mushroom, MetalCore, Cistern, Oko, DistrictGround, HouseFloor, HouseRoof, Count
     };
 
     // Keep these numeric values synchronized with EVillageSettlementFormat (the reflected Unreal enum).
@@ -37,7 +39,30 @@ namespace MedievalVillage::Layout
         TownKapishcheRing = 23, TownKapishcheCamps = 24, TownDunesCaravan = 25, TownLowlandsBoiling = 26,
         TownBaronyCastle = 27, TownBaronyCove = 28, TownSteppeRing = 29, VillageSteppeFort = 30,
         VillageMarshPump = 31, CityOkoCathedral = 32, CityCrossingDyuker = 33, TownCrossingFerry = 34,
-        CityCapitalVertical = 35, TownGovernorate = 36, CityGovernorateFactory = 37, VillageSteppeMill = 38, Count
+        CityCapitalVertical = 35, TownGovernorate = 36, CityGovernorateFactory = 37, VillageSteppeMill = 38,
+        CityWaltConcentric = 39, CityPristanFan = 40, Count
+    };
+
+    // Values are kept in sync with the reflected enums in MedievalVillageTypes.h.
+    enum class EDistrictType : std::uint8_t
+    {
+        Auto = 0, Residential, Market, Industrial, Noble, Poor, Religious, Harbor, Military, Count
+    };
+
+    enum class ELandscapeMode : std::uint8_t
+    {
+        None = 0, Snap, Conform, Count
+    };
+
+    enum class EDeformationMode : std::uint8_t
+    {
+        None = 0, Roads, RoadsAndStream, BuildingPads, RoadsPadsAndStream, FlattenSettlement, StreamOnly, Count
+    };
+
+    struct FPath
+    {
+        std::vector<FVector3> Points;
+        bool bClosed = false;
     };
 
     struct FSettings
@@ -84,6 +109,37 @@ namespace MedievalVillage::Layout
         bool bMillWhole = false;
         bool bMineWhole = false;
         bool bHospitalWhole = false;
+        bool bUseStreetSplines = false;
+        bool bUseStreetSpline2 = false;
+        bool bUseStreetSpline3 = false;
+        bool bUseStreamSpline = false;
+        bool bReplaceProceduralRoads = false;
+        bool bReplaceProceduralWater = false;
+        bool bStreamBridges = true;
+        bool bHistoricalLayout = false;
+        bool bAlignHousesToStreets = true;
+        bool bRealisticHouseScale = true;
+        bool bHideGroundOnLandscape = true;
+        ELandscapeMode LandscapeMode = ELandscapeMode::None;
+        float LandscapeOffset = 0.0f;
+        float LandscapeSampleStep = 150.0f;
+        float MaxSlopeDegrees = 18.0f;
+        float SplineSampleStep = 250.0f;
+        float StreamWidth = 220.0f;
+        float StreamDepth = 100.0f;
+        float StreamBankWidth = 60.0f;
+        float HousePathClearance = 100.0f;
+        EDeformationMode DeformationMode = EDeformationMode::None;
+        float DeformationBlendWidth = 400.0f;
+        float BuildingPadRadius = 300.0f;
+        float FlattenHeightOffset = 0.0f;
+        std::array<EDistrictType, 8> DistrictTypes{};
+        std::array<bool, 8> DistrictHouseMeshes{};
+        std::array<bool, 4> HouseVariants{};
+        bool bHouseFloorWhole = false;
+        bool bHouseRoofWhole = false;
+        std::vector<FPath> Streets;
+        FPath Stream;
     };
 
     struct FItem
@@ -96,9 +152,40 @@ namespace MedievalVillage::Layout
         float Roll = 0.0f;
         int Seed = 0;
         int District = 0;
+        int HouseIndex = -1;
+        FVector3 HouseAnchor{};
+        int HouseVariant = 0;
+        EDistrictType DistrictType = EDistrictType::Residential;
+        bool bSplineGenerated = false;
+        FVector3 TerrainNormal{0.0f, 0.0f, 1.0f};
+        float SplineOffset = 0.0f;
     };
 
     inline constexpr float Pi = 3.14159265358979323846f;
+    inline constexpr float LargeCityRadius = 75000.0f;
+    inline constexpr float LargeCityThreshold = 25000.0f;
+    inline constexpr int LargeCityHouseLimit = 2400;
+    inline constexpr float WaltAspect = 0.82f;
+
+    inline bool IsLargeCityFormat(EFormat Format)
+    {
+        return Format == EFormat::CityWaltConcentric || Format == EFormat::CityPristanFan;
+    }
+
+    inline bool IsWaltLarge(EFormat Format)
+    {
+        return Format == EFormat::CityConcentric || Format == EFormat::CityWaltConcentric;
+    }
+
+    inline bool IsPristanLarge(EFormat Format)
+    {
+        return Format == EFormat::CityCanal || Format == EFormat::CityPristanFan;
+    }
+
+    inline bool IsLargeCity(const FSettings& S)
+    {
+        return IsLargeCityFormat(S.Format) || ((IsWaltLarge(S.Format) || IsPristanLarge(S.Format)) && S.Radius >= LargeCityThreshold);
+    }
 
     inline int ClampInt(int Value, int Min, int Max)
     {
@@ -135,8 +222,14 @@ namespace MedievalVillage::Layout
         return !IsVillage(Format) && !IsTown(Format) && Format < EFormat::Count;
     }
 
-    inline int DefaultHouses(EFormat Format)
+    inline int DefaultHouses(EFormat Format, float Radius = -1.0f)
     {
+        if (IsLargeCityFormat(Format) || ((IsWaltLarge(Format) || IsPristanLarge(Format)) && Radius >= LargeCityThreshold))
+        {
+            const float R = Radius < 0.0f ? LargeCityRadius : Radius;
+            const float Ratio = R / LargeCityRadius;
+            return ClampInt(static_cast<int>(std::floor(1200.0f * Ratio * Ratio + 0.5f)), 160, LargeCityHouseLimit);
+        }
         switch (Format)
         {
             case EFormat::VillageRing: case EFormat::VillageStation: return 8;
@@ -161,6 +254,7 @@ namespace MedievalVillage::Layout
     {
         if (IsVillage(Format)) return 1800.0f;
         if (IsTown(Format)) return 3200.0f;
+        if (IsLargeCityFormat(Format)) return LargeCityRadius;
         if (Format == EFormat::CityCapital || Format == EFormat::CityCapitalVertical) return 6500.0f;
         return 5000.0f;
     }
@@ -172,7 +266,8 @@ namespace MedievalVillage::Layout
             case EFormat::CityGrid: case EFormat::CityCanal: case EFormat::CityIslands: case EFormat::CityShrineRing:
             case EFormat::CityOkoCathedral: case EFormat::CityCapitalVertical: case EFormat::CityGovernorateFactory: return 4;
             case EFormat::CityRadial: case EFormat::CityCapital: return 8;
-            case EFormat::CityConcentric: case EFormat::CityTerraces: case EFormat::CityGlacier: case EFormat::CityHarbor: return 3;
+            case EFormat::CityConcentric: case EFormat::CityTerraces: case EFormat::CityGlacier: case EFormat::CityHarbor:
+            case EFormat::CityWaltConcentric: case EFormat::CityPristanFan: return 3;
             case EFormat::CityTwoShores: case EFormat::TownBaronyCastle: case EFormat::TownGovernorate: case EFormat::CityCrossingDyuker: return 2;
             case EFormat::TownKapishcheCamps: return 3;
             case EFormat::TownCrossingFerry: return 5;
@@ -195,7 +290,7 @@ namespace MedievalVillage::Layout
             Format == EFormat::TownKapishcheCamps || Format == EFormat::TownBaronyCastle || Format == EFormat::TownBaronyCove ||
             Format == EFormat::VillageMarshPump || Format == EFormat::CityOkoCathedral || Format == EFormat::CityCrossingDyuker ||
             Format == EFormat::TownCrossingFerry || Format == EFormat::TownGovernorate || Format == EFormat::CityGovernorateFactory ||
-            Format == EFormat::CityConcentric || Format == EFormat::CityCapitalVertical;
+            Format == EFormat::CityConcentric || Format == EFormat::CityCapitalVertical || IsLargeCityFormat(Format);
     }
 
     inline bool UsesRail(EFormat Format)
@@ -207,7 +302,7 @@ namespace MedievalVillage::Layout
             Format == EFormat::VillageSteppeFort || Format == EFormat::VillageMarshPump || Format == EFormat::CityShrineRing ||
             Format == EFormat::CityOkoCathedral || Format == EFormat::CityCrossingDyuker || Format == EFormat::TownCrossingFerry ||
             Format == EFormat::CityCapitalVertical || Format == EFormat::TownGovernorate || Format == EFormat::CityGovernorateFactory ||
-            Format == EFormat::CityCanal || Format == EFormat::CityIslands;
+            Format == EFormat::CityCanal || Format == EFormat::CityIslands || Format == EFormat::CityPristanFan;
     }
 
     inline bool UsesMarket(EFormat Format)
@@ -216,7 +311,7 @@ namespace MedievalVillage::Layout
             Format == EFormat::CityRadial || Format == EFormat::CityCanal || Format == EFormat::CityHarbor || Format == EFormat::CityCapital ||
             Format == EFormat::TownKapishcheRing || Format == EFormat::TownKapishcheCamps || Format == EFormat::TownDunesCaravan ||
             Format == EFormat::TownBaronyCastle || Format == EFormat::TownBaronyCove || Format == EFormat::TownSteppeRing ||
-            Format == EFormat::TownGovernorate || Format == EFormat::CityIslands || Format == EFormat::CityCapitalVertical || Format == EFormat::CityOkoCathedral;
+            Format == EFormat::TownGovernorate || Format == EFormat::CityIslands || Format == EFormat::CityCapitalVertical || Format == EFormat::CityOkoCathedral || IsLargeCityFormat(Format);
     }
 
     inline bool IsMillHamlet(EFormat Format)
@@ -236,13 +331,13 @@ namespace MedievalVillage::Layout
 
     inline bool IsPristan(EFormat Format)
     {
-        return Format == EFormat::CityCanal || Format == EFormat::CityIslands || Format == EFormat::CityHarbor;
+        return Format == EFormat::CityCanal || Format == EFormat::CityIslands || Format == EFormat::CityHarbor || Format == EFormat::CityPristanFan;
     }
 
     inline bool HasGenericWalls(EFormat Format)
     {
         return Format == EFormat::TownFort || Format == EFormat::CityGrid ||
-            Format == EFormat::CityRadial || Format == EFormat::CityConcentric || IsCapital(Format);
+            Format == EFormat::CityRadial || Format == EFormat::CityConcentric || IsCapital(Format) || IsLargeCityFormat(Format);
     }
 
     inline bool HasSpecialLandmark(EFormat Format)
@@ -252,7 +347,7 @@ namespace MedievalVillage::Layout
             Format == EFormat::CityShrineRing || Format == EFormat::CityOkoCathedral || Format == EFormat::CityCrossingDyuker ||
             Format == EFormat::TownCrossingFerry || Format == EFormat::CityGovernorateFactory || Format == EFormat::VillageMarshPump ||
             Format == EFormat::TownDunesCaravan || Format == EFormat::TownLowlandsBoiling || Format == EFormat::TownBaronyCove ||
-            Format == EFormat::TownGovernorate || Format == EFormat::CityTwoShores || Format == EFormat::CityGlacier || Format == EFormat::CityIslands || Format == EFormat::CityCapitalVertical;
+            Format == EFormat::TownGovernorate || Format == EFormat::CityTwoShores || Format == EFormat::CityGlacier || Format == EFormat::CityIslands || Format == EFormat::CityCapitalVertical || IsLargeCityFormat(Format);
     }
 
     inline bool HasWell(EFormat Format)
@@ -274,9 +369,10 @@ namespace MedievalVillage::Layout
     inline FSettings Sanitize(FSettings Settings)
     {
         if (Settings.Format >= EFormat::Count) Settings.Format = EFormat::VillageRing;
-        Settings.HouseCount = Settings.HouseCount < 0 ? DefaultHouses(Settings.Format) : ClampInt(Settings.HouseCount, 0, 160);
-        Settings.TreeCount = ClampInt(Settings.TreeCount, 0, 100);
+        if ((IsWaltLarge(Settings.Format) || IsPristanLarge(Settings.Format)) && Settings.HouseCount > 160 && Settings.Radius < 0.0f) Settings.Radius = LargeCityRadius;
         Settings.Radius = !std::isfinite(Settings.Radius) || Settings.Radius < 0.0f ? DefaultRadius(Settings.Format) : ClampFloat(Settings.Radius, 1000.0f, 100000.0f);
+        Settings.HouseCount = Settings.HouseCount < 0 ? DefaultHouses(Settings.Format, Settings.Radius) : ClampInt(Settings.HouseCount, 0, IsLargeCity(Settings) ? LargeCityHouseLimit : 160);
+        Settings.TreeCount = ClampInt(Settings.TreeCount, 0, 100);
         Settings.HouseScale = ClampFloat(Finite(Settings.HouseScale, 1.0f), 0.5f, 2.0f);
         Settings.TreeScale = ClampFloat(Finite(Settings.TreeScale, 1.0f), 0.5f, 2.0f);
         Settings.TowerScale = ClampFloat(Finite(Settings.TowerScale, 1.0f), 0.5f, 2.0f);
@@ -286,6 +382,20 @@ namespace MedievalVillage::Layout
         Settings.CityFloors = ClampInt(Settings.CityFloors, 1, 8);
         Settings.StreetWidth = ClampFloat(Finite(Settings.StreetWidth, 180.0f), 80.0f, 600.0f);
         Settings.LayoutJitter = ClampFloat(Finite(Settings.LayoutJitter, 1.0f), 0.0f, 1.0f);
+        if (Settings.LandscapeMode >= ELandscapeMode::Count) Settings.LandscapeMode = ELandscapeMode::None;
+        if (Settings.DeformationMode >= EDeformationMode::Count) Settings.DeformationMode = EDeformationMode::None;
+        Settings.LandscapeOffset = ClampFloat(Finite(Settings.LandscapeOffset, 0.0f), -10000.0f, 10000.0f);
+        Settings.LandscapeSampleStep = ClampFloat(Finite(Settings.LandscapeSampleStep, 150.0f), 25.0f, 2000.0f);
+        Settings.MaxSlopeDegrees = ClampFloat(Finite(Settings.MaxSlopeDegrees, 18.0f), 0.0f, 60.0f);
+        Settings.SplineSampleStep = ClampFloat(Finite(Settings.SplineSampleStep, 250.0f), 25.0f, 2000.0f);
+        Settings.StreamWidth = ClampFloat(Finite(Settings.StreamWidth, 220.0f), 50.0f, 1500.0f);
+        Settings.StreamDepth = ClampFloat(Finite(Settings.StreamDepth, 100.0f), 0.0f, 1000.0f);
+        Settings.StreamBankWidth = ClampFloat(Finite(Settings.StreamBankWidth, 60.0f), 20.0f, 300.0f);
+        Settings.HousePathClearance = ClampFloat(Finite(Settings.HousePathClearance, 100.0f), 0.0f, 1000.0f);
+        Settings.DeformationBlendWidth = ClampFloat(Finite(Settings.DeformationBlendWidth, 400.0f), 0.0f, 3000.0f);
+        Settings.BuildingPadRadius = ClampFloat(Finite(Settings.BuildingPadRadius, 300.0f), 0.0f, 1500.0f);
+        Settings.FlattenHeightOffset = ClampFloat(Finite(Settings.FlattenHeightOffset, 0.0f), -5000.0f, 5000.0f);
+        for (EDistrictType& Type : Settings.DistrictTypes) if (Type >= EDistrictType::Count) Type = EDistrictType::Auto;
         return Settings;
     }
 
@@ -331,20 +441,23 @@ namespace MedievalVillage::Layout
     {
         if (RingCount <= 1)
         {
-            return Settings.HouseScale;
+            return Settings.bRealisticHouseScale && Settings.HouseScale < 1.0f ? 1.0f : Settings.HouseScale;
         }
         const float Available = (2.0f * Pi * RingRadius / static_cast<float>(RingCount)) / 420.0f;
-        return ClampFloat(Settings.HouseScale, 0.5f, Available < 0.5f ? 0.5f : Available);
+        const float Minimum = Settings.bRealisticHouseScale ? 1.0f : 0.5f;
+        return ClampFloat(Settings.HouseScale, Minimum, Available < Minimum ? Minimum : Available);
     }
+
+    inline bool HasWholeHouse(const FSettings& S, int Index, int District);
 
     template <typename TEmit>
     inline void BuildVillageRing(const FSettings& InSettings, TEmit&& Emit)
     {
         const FSettings S = Sanitize(InSettings);
         int Serial = 0;
-        const auto EmitItem = [&](ERole Role, const FVector3& Location, const FVector3& Scale, float Pitch = 0.0f, float Yaw = 0.0f, float Roll = 0.0f)
+        const auto EmitItem = [&](ERole Role, const FVector3& Location, const FVector3& Scale, float Pitch = 0.0f, float Yaw = 0.0f, float Roll = 0.0f, int HouseIndex = -1, const FVector3& HouseAnchor = {})
         {
-            Emit(FItem{Role, Location, Scale, Pitch, Yaw, Roll, PointSeed(S.Seed, Serial)});
+            Emit(FItem{Role, Location, Scale, Pitch, Yaw, Roll, PointSeed(S.Seed, Serial), 0, HouseIndex, HouseAnchor});
             ++Serial;
         };
 
@@ -378,43 +491,58 @@ namespace MedievalVillage::Layout
             const FVector3 Center{std::cos(Radians) * (RingRadius + Jitter), std::sin(Radians) * (RingRadius + Jitter), 0.0f};
             const float Facing = Angle + 180.0f;
             const float Scale = EffectiveHouseScale(S, RingCount, RingRadius);
+            const auto EmitHouseItem = [&](ERole Role, const FVector3& Location, const FVector3& ItemScale, float Pitch = 0.0f, float Yaw = 0.0f, float Roll = 0.0f) { EmitItem(Role, Location, ItemScale, Pitch, Yaw, Roll, Index, Center); };
+            const auto EmitHouseLocal = [&](ERole Role, const FVector3& Local, const FVector3& ItemScale, float Pitch = 0.0f, float LocalYaw = 0.0f, float Roll = 0.0f) { EmitHouseItem(Role, Add(Center, RotateLocal(Local, Facing)), ItemScale, Pitch, Facing + LocalYaw, Roll); };
             const float Height = (250.0f + Unit(S.Seed, 2000 + Index) * 55.0f) * Scale;
-            const float Width = 320.0f * Scale;
-            const float Depth = 260.0f * Scale;
+            const float Width = 400.0f * Scale;
+            const float Depth = 350.0f * Scale;
 
-            if (S.bHouseWhole)
+            if (HasWholeHouse(S, Index, 0) || S.bHouseFloorWhole)
             {
-                EmitItem(ERole::House, Center, {Scale, Scale, Scale}, 0.0f, Facing);
+                EmitHouseItem(ERole::House, Center, {Scale, Scale, Scale}, 0.0f, Facing);
+                if (S.bHouseFloorWhole && !HasWholeHouse(S, Index, 0))
+                {
+                    if (S.bHouseRoofWhole) EmitHouseLocal(ERole::HouseRoof, {0.0f, 0.0f, Height}, {Scale, Scale, Scale});
+                    else
+                    {
+                        EmitHouseLocal(ERole::Roof, {0.0f, -72.0f * Scale, Height + 42.0f * Scale}, {(Width + 35.0f * Scale) / 100.0f, 1.8f * Scale, 0.16f * Scale}, 0.0f, 0.0f, 35.0f);
+                        EmitHouseLocal(ERole::Roof, {0.0f, 72.0f * Scale, Height + 42.0f * Scale}, {(Width + 35.0f * Scale) / 100.0f, 1.8f * Scale, 0.16f * Scale}, 0.0f, 0.0f, -35.0f);
+                    }
+                }
             }
             else
             {
-                EmitLocal(ERole::Wall, Center, Facing, {0.0f, 0.0f, Height * 0.5f}, {Width / 100.0f, Depth / 100.0f, Height / 100.0f});
+                EmitHouseLocal(ERole::Wall, {0.0f, 0.0f, Height * 0.5f}, {Width / 100.0f, Depth / 100.0f, Height / 100.0f});
                 const float RoofZ = Height + 42.0f * Scale;
                 const float RoofWidth = 180.0f * Scale;
-                EmitLocal(ERole::Roof, Center, Facing, {0.0f, -72.0f * Scale, RoofZ}, {(Width + 35.0f * Scale) / 100.0f, RoofWidth / 100.0f, 0.16f * Scale}, 0.0f, 0.0f, 35.0f);
-                EmitLocal(ERole::Roof, Center, Facing, {0.0f, 72.0f * Scale, RoofZ}, {(Width + 35.0f * Scale) / 100.0f, RoofWidth / 100.0f, 0.16f * Scale}, 0.0f, 0.0f, -35.0f);
-                EmitLocal(ERole::Timber, Center, Facing, {0.0f, 0.0f, Height + 95.0f * Scale}, {(Width + 45.0f * Scale) / 100.0f, 0.17f * Scale, 0.17f * Scale});
+                if (S.bHouseRoofWhole) EmitHouseLocal(ERole::HouseRoof, {0.0f, 0.0f, Height}, {Scale, Scale, Scale});
+                else
+                {
+                    EmitHouseLocal(ERole::Roof, {0.0f, -72.0f * Scale, RoofZ}, {(Width + 35.0f * Scale) / 100.0f, RoofWidth / 100.0f, 0.16f * Scale}, 0.0f, 0.0f, 35.0f);
+                    EmitHouseLocal(ERole::Roof, {0.0f, 72.0f * Scale, RoofZ}, {(Width + 35.0f * Scale) / 100.0f, RoofWidth / 100.0f, 0.16f * Scale}, 0.0f, 0.0f, -35.0f);
+                }
+                EmitHouseLocal(ERole::Timber, {0.0f, 0.0f, Height + 95.0f * Scale}, {(Width + 45.0f * Scale) / 100.0f, 0.17f * Scale, 0.17f * Scale});
 
                 if (S.bDetails)
                 {
-                    EmitLocal(ERole::Door, Center, Facing, {Width * 0.5f + 2.0f, 0.0f, 75.0f * Scale}, {0.12f * Scale, 0.72f * Scale, 1.5f * Scale});
-                    EmitLocal(ERole::Window, Center, Facing, {Width * 0.5f + 3.0f, -75.0f * Scale, 140.0f * Scale}, {0.10f * Scale, 0.52f * Scale, 0.65f * Scale});
-                    EmitLocal(ERole::Window, Center, Facing, {Width * 0.5f + 3.0f, 75.0f * Scale, 140.0f * Scale}, {0.10f * Scale, 0.52f * Scale, 0.65f * Scale});
+                    EmitHouseLocal(ERole::Door, {Width * 0.5f + 2.0f, 0.0f, 100.0f * Scale}, {0.12f * Scale, 0.80f * Scale, 2.0f * Scale});
+                    EmitHouseLocal(ERole::Window, {Width * 0.5f + 3.0f, -75.0f * Scale, 140.0f * Scale}, {0.10f * Scale, 0.60f * Scale, 0.80f * Scale});
+                    EmitHouseLocal(ERole::Window, {Width * 0.5f + 3.0f, 75.0f * Scale, 140.0f * Scale}, {0.10f * Scale, 0.60f * Scale, 0.80f * Scale});
                     for (int Corner = 0; Corner < 4; ++Corner)
                     {
                         const float X = (Corner & 1) ? Width * 0.5f : -Width * 0.5f;
                         const float Y = (Corner & 2) ? Depth * 0.5f : -Depth * 0.5f;
-                        EmitLocal(ERole::Timber, Center, Facing, {X, Y, Height * 0.5f}, {0.18f * Scale, 0.18f * Scale, Height / 100.0f});
+                        EmitHouseLocal(ERole::Timber, {X, Y, Height * 0.5f}, {0.18f * Scale, 0.18f * Scale, Height / 100.0f});
                     }
-                    EmitLocal(ERole::Timber, Center, Facing, {0.0f, 0.0f, Height - 12.0f * Scale}, {(Width + 8.0f * Scale) / 100.0f, (Depth + 8.0f * Scale) / 100.0f, 0.18f * Scale});
-                    EmitLocal(ERole::Timber, Center, Facing, {-80.0f * Scale, 35.0f * Scale, Height + 80.0f * Scale}, {0.55f * Scale, 0.55f * Scale, 1.6f * Scale});
+                    EmitHouseLocal(ERole::Timber, {0.0f, 0.0f, Height - 12.0f * Scale}, {(Width + 8.0f * Scale) / 100.0f, (Depth + 8.0f * Scale) / 100.0f, 0.18f * Scale});
+                    EmitHouseLocal(ERole::Timber, {-80.0f * Scale, 35.0f * Scale, Height + 80.0f * Scale}, {0.55f * Scale, 0.55f * Scale, 1.6f * Scale});
                 }
             }
 
             if (S.bProps)
             {
-                EmitLocal(ERole::Crate, Center, Facing, {Width * 0.5f + 70.0f * Scale, -100.0f * Scale, 35.0f * Scale}, {0.7f * Scale, 0.7f * Scale, 0.7f * Scale}, 0.0f, 12.0f);
-                EmitLocal(ERole::Barrel, Center, Facing, {Width * 0.5f + 70.0f * Scale, 95.0f * Scale, 45.0f * Scale}, {0.65f * Scale, 0.65f * Scale, 0.9f * Scale});
+                EmitHouseLocal(ERole::Crate, {Width * 0.5f + 70.0f * Scale, -100.0f * Scale, 35.0f * Scale}, {0.7f * Scale, 0.7f * Scale, 0.7f * Scale}, 0.0f, 12.0f);
+                EmitHouseLocal(ERole::Barrel, {Width * 0.5f + 70.0f * Scale, 95.0f * Scale, 45.0f * Scale}, {0.65f * Scale, 0.65f * Scale, 0.9f * Scale});
             }
         }
 
@@ -528,9 +656,11 @@ namespace MedievalVillage::Layout
         int District = 0;
     };
 
-    inline float FitScale(float Scale, float Spacing)
+    inline float FitScale(float Scale, float Spacing, bool bRealistic = true)
     {
-        return ClampFloat(Scale, 0.25f, Spacing / 420.0f < 0.25f ? 0.25f : Spacing / 420.0f);
+        const float Minimum = bRealistic ? 1.0f : 0.25f;
+        const float Maximum = Spacing / 420.0f < Minimum ? Minimum : Spacing / 420.0f;
+        return ClampFloat(Scale, Minimum, Maximum);
     }
 
     inline float Degrees(float Radians)
@@ -582,7 +712,7 @@ namespace MedievalVillage::Layout
         const int RingCount = Base + (Ring < Extra ? 1 : 0);
         const float Radius = S.Radius * (Rings == 1 ? Outer : Inner + (Outer - Inner) * static_cast<float>(Ring) / static_cast<float>(Rings - 1));
         const float Angle = Start + (Ring % 2 ? 15.0f : 0.0f) + 360.0f * static_cast<float>(InRing) / static_cast<float>(RingCount);
-        return {Polar(Radius, Angle), Angle + 180.0f, FitScale(S.HouseScale, 2.0f * Pi * Radius / static_cast<float>(RingCount)), Ring};
+        return {Polar(Radius, Angle), Angle + 180.0f, FitScale(S.HouseScale, 2.0f * Pi * Radius / static_cast<float>(RingCount), S.bRealisticHouseScale), Ring};
     }
 
     inline FPlot RadialPlot(const FSettings& S, int Index, int Count, int Spokes, float Inner = 0.30f, float Outer = 0.82f)
@@ -597,14 +727,18 @@ namespace MedievalVillage::Layout
         const float Radius = S.Radius * (Inner + (Outer - Inner) * (static_cast<float>(Position) + 0.5f) / static_cast<float>(Slots));
         const float Side = Position % 2 ? 1.0f : -1.0f;
         const FVector3 Center = Add(Polar(Radius, Angle), Polar(S.Radius * 0.10f, Angle + 90.0f * Side));
-        return {Center, Angle - 90.0f * Side, FitScale(S.HouseScale, S.Radius * (Outer - Inner) / static_cast<float>(Slots)), Spoke};
+        return {Center, Angle - 90.0f * Side, FitScale(S.HouseScale, S.Radius * (Outer - Inner) / static_cast<float>(Slots), S.bRealisticHouseScale), Spoke};
     }
+
+    FPlot LargeCityPlot(const FSettings& S, int Index);
+    FPlot JitterLargeCityPlot(const FSettings& S, FPlot Plot, int Index);
 
     inline FPlot PlotFor(const FSettings& S, int Index)
     {
         const int Count = S.HouseCount;
         const float R = S.Radius;
         if (Count <= 0 || Index < 0 || Index >= Count) return {};
+        if (IsLargeCity(S)) return LargeCityPlot(S, Index);
         switch (S.Format)
         {
             case EFormat::VillageStation: case EFormat::VillageRiver:
@@ -615,7 +749,7 @@ namespace MedievalVillage::Layout
                 const int Slots = (Count + Rows - 1) / Rows;
                 const float X = -0.78f * R + 1.56f * R * (static_cast<float>(Index / Rows) + 0.5f) / static_cast<float>(Slots);
                 const float Y = bRiver ? (0.22f + 0.28f * static_cast<float>(Row)) * R : (Rows == 2 ? (Row ? 0.27f : -0.27f) : (static_cast<float>(Row) - 1.5f) * 0.23f) * R;
-                return {{X, Y, 0.0f}, Y > 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, 1.56f * R / static_cast<float>(Slots)), Row};
+                return {{X, Y, 0.0f}, Y > 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, 1.56f * R / static_cast<float>(Slots), S.bRealisticHouseScale), Row};
             }
             case EFormat::VillageClearing:
                 return RingPlot(S, Index, Count, Count > 12 ? 2 : 1, 0.49f, 0.72f);
@@ -639,7 +773,7 @@ namespace MedievalVillage::Layout
                 FPlot Plot = RingPlot(S, Index, Count, 1, 0.82f, 0.90f, 115.0f);
                 Plot.Center = Polar(R * 0.89f, 115.0f + 145.0f * (static_cast<float>(Index) + 0.5f) / static_cast<float>(Count));
                 Plot.Yaw = Degrees(std::atan2(-Plot.Center.Y, -Plot.Center.X));
-                Plot.Scale = FitScale(S.HouseScale, 2.0f * Pi * R * 0.89f * 145.0f / 360.0f / static_cast<float>(Count));
+                Plot.Scale = FitScale(S.HouseScale, 2.0f * Pi * R * 0.89f * 145.0f / 360.0f / static_cast<float>(Count), S.bRealisticHouseScale);
                 return Plot;
             }
             case EFormat::TownKapishcheCamps:
@@ -650,7 +784,7 @@ namespace MedievalVillage::Layout
                 const int Side = static_cast<int>(std::ceil(std::sqrt(static_cast<float>(Per))));
                 const float Step = R * 0.18f / static_cast<float>(Side > 1 ? Side : 1);
                 const FVector3 Camps[] = {{-0.60f * R, 0.60f * R, 0.0f}, {0.72f * R, 0.0f, 0.0f}, {0.0f, -0.73f * R, 0.0f}};
-                return {Add(Camps[Camp], {(static_cast<float>(Slot % Side) - static_cast<float>(Side - 1) * 0.5f) * Step, (static_cast<float>(Slot / Side) - static_cast<float>(Side - 1) * 0.5f) * Step, 0.0f}), Degrees(std::atan2(-Camps[Camp].Y, -Camps[Camp].X)), FitScale(S.HouseScale, Step), Camp};
+                return {Add(Camps[Camp], {(static_cast<float>(Slot % Side) - static_cast<float>(Side - 1) * 0.5f) * Step, (static_cast<float>(Slot / Side) - static_cast<float>(Side - 1) * 0.5f) * Step, 0.0f}), Degrees(std::atan2(-Camps[Camp].Y, -Camps[Camp].X)), FitScale(S.HouseScale, Step, S.bRealisticHouseScale), Camp};
             }
             case EFormat::TownDunesCaravan:
             {
@@ -660,13 +794,13 @@ namespace MedievalVillage::Layout
                 const float T = (static_cast<float>(Row) + 0.5f) / static_cast<float>(Per) * 1.25f - 0.625f;
                 const float X = Slot == 0 ? -0.52f * R : (Slot == 1 ? 0.52f * R : T * R);
                 const float Y = Slot == 2 ? 0.52f * R : (Slot == 3 ? -0.52f * R : T * R);
-                return {{X, Y, 0.0f}, Slot == 0 ? 0.0f : (Slot == 1 ? 180.0f : (Slot == 2 ? -90.0f : 90.0f)), FitScale(S.HouseScale, R * 1.25f / static_cast<float>(Per)), 0};
+                return {{X, Y, 0.0f}, Slot == 0 ? 0.0f : (Slot == 1 ? 180.0f : (Slot == 2 ? -90.0f : 90.0f)), FitScale(S.HouseScale, R * 1.25f / static_cast<float>(Per), S.bRealisticHouseScale), 0};
             }
             case EFormat::TownLowlandsBoiling:
             {
                 FVector3 P = GridAt(Index, Count, R, true);
                 P.X *= 0.88f; P.Y *= 0.82f;
-                return {P, P.Y >= 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, R * 1.68f / static_cast<float>(GridSide(Count, true) - 1)), 0};
+                return {P, P.Y >= 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, R * 1.68f / static_cast<float>(GridSide(Count, true) - 1), S.bRealisticHouseScale), 0};
             }
             case EFormat::TownBaronyCastle:
                 return RingPlot(S, Index, Count, Count > 24 ? 2 : 1, 0.40f, 0.72f, 15.0f);
@@ -677,7 +811,7 @@ namespace MedievalVillage::Layout
                 const int Slots = (Count + Rows - 1) / Rows;
                 const float X = (-0.72f + 1.44f * (static_cast<float>(Index / Rows) + 0.5f) / static_cast<float>(Slots)) * R;
                 const float Y = (0.12f + 0.28f * static_cast<float>(Row) + 0.18f * std::abs(X / R)) * R;
-                return {{X, Y, 0.0f}, -90.0f, FitScale(S.HouseScale, R * 1.44f / static_cast<float>(Slots)), Row};
+                return {{X, Y, 0.0f}, -90.0f, FitScale(S.HouseScale, R * 1.44f / static_cast<float>(Slots), S.bRealisticHouseScale), Row};
             }
             case EFormat::TownSteppeRing:
             {
@@ -689,13 +823,13 @@ namespace MedievalVillage::Layout
                 const int Side = Index % 2;
                 const int Slots = (Count + 1) / 2;
                 const float X = (-0.65f + 1.30f * (static_cast<float>(Index / 2) + 0.5f) / static_cast<float>(Slots)) * R;
-                return {{X, (Side ? 0.42f : -0.42f) * R, 0.0f}, Side ? -90.0f : 90.0f, FitScale(S.HouseScale, R * 1.30f / static_cast<float>(Slots)), 0};
+                return {{X, (Side ? 0.42f : -0.42f) * R, 0.0f}, Side ? -90.0f : 90.0f, FitScale(S.HouseScale, R * 1.30f / static_cast<float>(Slots), S.bRealisticHouseScale), 0};
             }
             case EFormat::VillageMarshPump:
             {
                 FVector3 P = GridAt(Index, Count, R);
                 P.X = -0.58f * R + P.X * 0.33f; P.Y *= 0.75f;
-                return {P, 0.0f, FitScale(S.HouseScale, R * 0.55f / static_cast<float>(GridSide(Count) - 1)), 0};
+                return {P, 0.0f, FitScale(S.HouseScale, R * 0.55f / static_cast<float>(GridSide(Count) - 1), S.bRealisticHouseScale), 0};
             }
             case EFormat::CityOkoCathedral:
             {
@@ -705,14 +839,14 @@ namespace MedievalVillage::Layout
                 const float Angle = 200.0f + 140.0f * (static_cast<float>(Index / Rows) + 0.5f) / static_cast<float>(Slots);
                 const float Radius = R * (Row == 0 ? 0.93f : 1.12f);
                 const int District = (Index / Rows) * 4 / Slots;
-                return {Polar(Radius, Angle), Angle + 180.0f, FitScale(S.HouseScale, 2.0f * Pi * Radius * 140.0f / 360.0f / static_cast<float>(Slots)), District};
+                return {Polar(Radius, Angle), Angle + 180.0f, FitScale(S.HouseScale, 2.0f * Pi * Radius * 140.0f / 360.0f / static_cast<float>(Slots), S.bRealisticHouseScale), District};
             }
             case EFormat::TownCrossingFerry:
             {
                 const FVector3 P = GridAt(Index, Count, R);
                 const int Side = GridSide(Count);
                 const float Step = R * 0.78f / static_cast<float>(Side - 1);
-                return {{P.X * 0.78f / 1.68f, P.Y * 0.78f / 1.68f, 0.0f}, P.Y >= 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, Step), 2};
+                return {{P.X * 0.78f / 1.68f, P.Y * 0.78f / 1.68f, 0.0f}, P.Y >= 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, Step, S.bRealisticHouseScale), 2};
             }
             case EFormat::CityCapitalVertical:
             {
@@ -726,13 +860,13 @@ namespace MedievalVillage::Layout
             {
                 FVector3 P = GridAt(Index, Count, R, S.Format == EFormat::CityGovernorateFactory);
                 if (S.Format == EFormat::CityGovernorateFactory) { P.X = 0.25f * R + P.X * 0.65f; P.Y = -0.35f * R + P.Y * 0.52f; }
-                return {P, P.Y >= 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, R * 1.68f / static_cast<float>(GridSide(Count, S.Format == EFormat::CityGovernorateFactory) - 1)), (P.X >= 0.0f ? 1 : 0) + (P.Y >= 0.0f ? 2 : 0)};
+                return {P, P.Y >= 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, R * 1.68f / static_cast<float>(GridSide(Count, S.Format == EFormat::CityGovernorateFactory) - 1), S.bRealisticHouseScale), (P.X >= 0.0f ? 1 : 0) + (P.Y >= 0.0f ? 2 : 0)};
             }
             case EFormat::CityCrossingDyuker:
             {
                 FVector3 P = GridAt(Index, Count, R);
                 P.Y = 0.15f * R + P.Y * 0.65f;
-                return {P, P.Y >= 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, R * 1.68f / static_cast<float>(GridSide(Count) - 1)), P.Y >= 0.0f ? 1 : 0};
+                return {P, P.Y >= 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, R * 1.68f / static_cast<float>(GridSide(Count) - 1), S.bRealisticHouseScale), P.Y >= 0.0f ? 1 : 0};
             }
             case EFormat::CityConcentric:
                 return RingPlot(S, Index, Count, S.DistrictCount > 0 ? S.DistrictCount : 3, 0.42f, 0.88f);
@@ -755,14 +889,14 @@ namespace MedievalVillage::Layout
                 const float X = -0.73f * R + 1.46f * R * (static_cast<float>(Index / Tiers) + 0.5f) / static_cast<float>(Slots);
                 const float Y = (-0.62f + 1.24f * static_cast<float>(Tier) / static_cast<float>(Tiers - 1)) * R;
                 const float Z = S.Format == EFormat::CityTerraces ? 180.0f * static_cast<float>(Tier) : 0.0f;
-                return {{X, Y, Z}, Y >= 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, 1.46f * R / static_cast<float>(Slots)), Tier};
+                return {{X, Y, Z}, Y >= 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, 1.46f * R / static_cast<float>(Slots), S.bRealisticHouseScale), Tier};
             }
             case EFormat::CityTwoShores:
             {
                 const int Side = Index % 2;
                 const int Slots = (Count + 1) / 2;
                 const float Y = -0.73f * R + 1.46f * R * (static_cast<float>(Index / 2) + 0.5f) / static_cast<float>(Slots);
-                return {{(Side ? 0.55f : -0.55f) * R, Y, 0.0f}, Side ? 180.0f : 0.0f, FitScale(S.HouseScale, 1.46f * R / static_cast<float>(Slots)), Side};
+                return {{(Side ? 0.55f : -0.55f) * R, Y, 0.0f}, Side ? 180.0f : 0.0f, FitScale(S.HouseScale, 1.46f * R / static_cast<float>(Slots), S.bRealisticHouseScale), Side};
             }
             case EFormat::CityIslands:
             {
@@ -773,7 +907,7 @@ namespace MedievalVillage::Layout
                 const float Step = R * 0.42f / static_cast<float>(Side > 1 ? Side - 1 : 1);
                 const float X = (Island % 2 ? 0.45f : -0.45f) * R + (static_cast<float>(Slot % Side) - static_cast<float>(Side - 1) * 0.5f) * Step;
                 const float Y = (Island / 2 ? 0.45f : -0.45f) * R + (static_cast<float>(Slot / Side) - static_cast<float>(Side - 1) * 0.5f) * Step;
-                return {{X, Y, 0.0f}, Degrees(std::atan2(-Y, -X)), FitScale(S.HouseScale, Step), Island};
+                return {{X, Y, 0.0f}, Degrees(std::atan2(-Y, -X)), FitScale(S.HouseScale, Step, S.bRealisticHouseScale), Island};
             }
             case EFormat::CityCanal:
             {
@@ -781,7 +915,7 @@ namespace MedievalVillage::Layout
                 P.X = 0.08f * R + (P.X + 0.84f * R) * (0.70f / 1.68f);
                 P.Y *= 0.82f;
                 const int Side = GridSide(Count);
-                return {P, 180.0f, FitScale(S.HouseScale, R * 1.68f / static_cast<float>(Side - 1)), P.Y >= 0.0f ? 1 : 0};
+                return {P, 180.0f, FitScale(S.HouseScale, R * 1.68f / static_cast<float>(Side - 1), S.bRealisticHouseScale), P.Y >= 0.0f ? 1 : 0};
             }
             case EFormat::CityHarbor:
             {
@@ -790,7 +924,7 @@ namespace MedievalVillage::Layout
                 const int Slots = (Count + Rows - 1) / Rows;
                 const float X = -0.75f * R + 1.50f * R * (static_cast<float>(Index / Rows) + 0.5f) / static_cast<float>(Slots);
                 const float Y = (Rows == 2 ? 0.20f + 0.48f * static_cast<float>(Row) : 0.15f + 0.30f * static_cast<float>(Row)) * R;
-                return {{X, Y, 240.0f}, -90.0f, FitScale(S.HouseScale, 1.50f * R / static_cast<float>(Slots)), Row};
+                return {{X, Y, 240.0f}, -90.0f, FitScale(S.HouseScale, 1.50f * R / static_cast<float>(Slots), S.bRealisticHouseScale), Row};
             }
             default:
             {
@@ -798,7 +932,7 @@ namespace MedievalVillage::Layout
                 const FVector3 P = GridAt(Index, Count, R, bIndustrial);
                 const int Side = GridSide(Count, bIndustrial);
                 const int District = (P.X >= 0.0f ? 1 : 0) + (P.Y >= 0.0f ? 2 : 0);
-                return {P, P.Y >= 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, R * 1.68f / static_cast<float>(Side - 1)), District};
+                return {P, P.Y >= 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, R * 1.68f / static_cast<float>(Side - 1), S.bRealisticHouseScale), District};
             }
         }
     }
@@ -806,6 +940,7 @@ namespace MedievalVillage::Layout
     inline FPlot JitterPlot(const FSettings& S, FPlot Plot, int Index)
     {
         if (S.LayoutJitter <= 0.0f || S.HouseCount <= 1) return Plot;
+        if (IsLargeCity(S)) return JitterLargeCityPlot(S, Plot, Index);
         const float R = S.Radius;
         const float X = (Unit(S.Seed, 11000 + Index) - 0.5f) * 2.0f;
         const float Y = (Unit(S.Seed, 13000 + Index) - 0.5f) * 2.0f;
@@ -864,10 +999,62 @@ namespace MedievalVillage::Layout
         return Plot;
     }
 
+    inline FVector3 HarborCenter(float Radius)
+    {
+        return {-0.25f * Radius, 0.0f, 0.0f};
+    }
+
+    inline FVector3 HarborPoint(float Radius, float Distance, float Angle, float Z = 0.0f)
+    {
+        return Add(HarborCenter(Radius), Polar(Radius * Distance, Angle, Z));
+    }
+
+    inline FVector3 WaltPoint(float Radius, float Angle, float Z = 0.0f)
+    {
+        FVector3 P = Polar(Radius, Angle, Z);
+        P.Y *= WaltAspect;
+        return P;
+    }
+
+    inline bool InHarborGrid(float Radius, const FVector3& Position, float Margin = 0.0f)
+    {
+        if (Radius <= 0.0f) return false;
+        return Position.X >= (0.30f - Margin) * Radius && Position.X <= (0.63f + Margin) * Radius &&
+            Position.Y >= (0.04f - Margin) * Radius && Position.Y <= (0.38f + Margin) * Radius;
+    }
+
+    inline int LargeCityZone(const FSettings& S, const FVector3& Position)
+    {
+        if (!IsLargeCity(S) || S.Radius <= 0.0f) return -1;
+        if (IsWaltLarge(S.Format))
+        {
+            const float X = Position.X / S.Radius;
+            const float Y = Position.Y / (S.Radius * WaltAspect);
+            if (std::abs(X) < 0.27f || std::sqrt(X * X + Y * Y) < 0.33f) return 1;
+            return X < 0.0f ? 0 : 2;
+        }
+        return InHarborGrid(S.Radius, Position) ? 2 : -1;
+    }
+
     inline int DistrictFor(const FSettings& S, const FVector3& Position)
     {
         if (S.DistrictCount <= 0 || IsVillage(S.Format)) return 0;
         const int Count = ClampInt(S.DistrictCount, 1, 8);
+        if (IsLargeCity(S))
+        {
+            const FVector3 C = IsWaltLarge(S.Format) ? FVector3{} : HarborCenter(S.Radius);
+            float Angle = Degrees(std::atan2(Position.Y - C.Y, Position.X - C.X));
+            if (IsWaltLarge(S.Format))
+            {
+                if (Count == 3) return LargeCityZone(S, Position);
+                if (Angle < -30.0f) Angle += 360.0f;
+                return ClampInt(static_cast<int>((Angle + 30.0f) / 360.0f * static_cast<float>(Count)), 0, Count - 1);
+            }
+            if (Count >= 3 && InHarborGrid(S.Radius, Position)) return 2;
+            if (Position.X < C.X - S.Radius * 0.10f) return Position.Y < 0.0f ? 0 : Count - 1;
+            Angle = ClampFloat(Angle, -105.0f, 105.0f);
+            return ClampInt(static_cast<int>((Angle + 105.0f) / 210.0f * static_cast<float>(Count)), 0, Count - 1);
+        }
         if (S.Format == EFormat::CityRadial || S.Format == EFormat::CityCapital || S.Format == EFormat::TownSteppeRing)
         {
             const float Angle = std::fmod(Degrees(std::atan2(Position.Y, Position.X)) + 360.0f, 360.0f);
@@ -918,13 +1105,153 @@ namespace MedievalVillage::Layout
         return ((Position.X >= 0.0f ? 1 : 0) + (Position.Y >= 0.0f ? 2 : 0)) % Count;
     }
 
+    inline EDistrictType DistrictTypeFor(const FSettings& S, int District)
+    {
+        if (District >= 0 && District < 8 && S.DistrictTypes[District] != EDistrictType::Auto) return S.DistrictTypes[District];
+        if (IsVillage(S.Format)) return EDistrictType::Residential;
+        if (S.Format == EFormat::TownIndustrial || S.Format == EFormat::CityGovernorateFactory) return District % 2 ? EDistrictType::Industrial : EDistrictType::Residential;
+        if (S.Format == EFormat::TownMarket || S.Format == EFormat::TownDunesCaravan) return EDistrictType::Market;
+        if (S.Format == EFormat::TownFort || S.Format == EFormat::TownGovernorate) return District == 0 ? EDistrictType::Military : EDistrictType::Residential;
+        if (S.Format == EFormat::CityShrineRing || S.Format == EFormat::CityOkoCathedral) return EDistrictType::Religious;
+        if (IsWaltLarge(S.Format) && IsLargeCity(S))
+        {
+            if (District == 0) return EDistrictType::Noble;
+            if (District == 1) return EDistrictType::Market;
+            if (District == 2) return EDistrictType::Poor;
+        }
+        if (IsPristanLarge(S.Format) && IsLargeCity(S))
+        {
+            if (District == 2) return EDistrictType::Market;
+            if (District == 0) return EDistrictType::Harbor;
+            return EDistrictType::Residential;
+        }
+        if (IsPristan(S.Format)) return District == 0 ? EDistrictType::Harbor : EDistrictType::Residential;
+        if (S.DistrictCount >= 4)
+        {
+            const EDistrictType Types[] = {EDistrictType::Residential, EDistrictType::Market, EDistrictType::Religious, EDistrictType::Industrial};
+            return Types[District >= 0 ? District % 4 : 0];
+        }
+        return EDistrictType::Residential;
+    }
+
+    inline const char* DistrictTypeName(EDistrictType Type)
+    {
+        switch (Type)
+        {
+            case EDistrictType::Auto: return "Auto";
+            case EDistrictType::Residential: return "Residential";
+            case EDistrictType::Market: return "Market";
+            case EDistrictType::Industrial: return "Industrial";
+            case EDistrictType::Noble: return "Noble";
+            case EDistrictType::Poor: return "Poor";
+            case EDistrictType::Religious: return "Religious";
+            case EDistrictType::Harbor: return "Harbor";
+            case EDistrictType::Military: return "Military";
+            default: return "Residential";
+        }
+    }
+
+    inline bool HasDistrictHouseMesh(const FSettings& S, int District)
+    {
+        return District >= 0 && District < 8 && S.DistrictHouseMeshes[District];
+    }
+
+    inline int HouseVariantFor(const FSettings& S, int Index, int District)
+    {
+        if (HasDistrictHouseMesh(S, District)) return -1;
+        int Options[5] = {}, Count = 0;
+        if (S.bHouseWhole) Options[Count++] = 0;
+        for (int Variant = 0; Variant < 4; ++Variant) if (S.HouseVariants[Variant]) Options[Count++] = Variant + 1;
+        return Count ? Options[static_cast<int>(Unit(S.Seed, 17000 + Index) * static_cast<float>(Count)) % Count] : 0;
+    }
+
+    inline bool HasWholeHouse(const FSettings& S, int Index, int District)
+    {
+        if (HasDistrictHouseMesh(S, District) || S.bHouseWhole) return true;
+        for (bool bVariant : S.HouseVariants) if (bVariant) return true;
+        (void)Index;
+        return false;
+    }
+
+    template <typename TEmit>
+    inline void BuildHouse(const FSettings& S, const FPlot& Plot, int Index, TEmit&& EmitItem, int District = -1)
+    {
+        const auto EmitHouse = [&](ERole Role, const FVector3& Location, const FVector3& Scale, float Pitch = 0.0f, float Yaw = 0.0f, float Roll = 0.0f) { EmitItem(Role, Location, Scale, Pitch, Yaw, Roll, District, Index, Plot.Center); };
+        const auto EmitHouseLocal = [&](ERole Role, const FVector3& Local, const FVector3& Scale, float Pitch = 0.0f, float LocalYaw = 0.0f, float Roll = 0.0f)
+        {
+            EmitHouse(Role, Add(Plot.Center, RotateLocal(Local, Plot.Yaw)), Scale, Pitch, Plot.Yaw + LocalYaw, Roll);
+        };
+        const FVector3& Center = Plot.Center;
+        const float Scale = Plot.Scale;
+        const int Floors = FloorsFor(S);
+        const float Height = (250.0f + Unit(S.Seed, 2000 + Index) * 55.0f + static_cast<float>(Floors - 1) * 265.0f) * Scale;
+        const float Width = 400.0f * Scale;
+        const float Depth = 350.0f * Scale;
+        const float Facing = Plot.Yaw;
+        const bool bDistrictWhole = HasDistrictHouseMesh(S, District >= 0 ? District : Plot.District);
+        const bool bWhole = HasWholeHouse(S, Index, District >= 0 ? District : Plot.District);
+        const bool bModular = S.bHouseFloorWhole && !bDistrictWhole && (Floors > 1 || !bWhole);
+        if (bWhole && (!bModular || Floors == 1))
+        {
+            EmitHouse(ERole::House, Center, {Scale, Scale, Scale}, 0.0f, Facing);
+        }
+        else
+        {
+            if (bModular)
+            {
+                EmitHouse(ERole::House, Center, {Scale, Scale, Scale}, 0.0f, Facing);
+                for (int Floor = 1; Floor < Floors; ++Floor) EmitHouseLocal(ERole::HouseFloor, {0.0f, 0.0f, static_cast<float>(Floor) * 265.0f * Scale}, {Scale, Scale, Scale});
+            }
+            else EmitHouseLocal(ERole::Wall, {0.0f, 0.0f, Height * 0.5f}, {Width / 100.0f, Depth / 100.0f, Height / 100.0f});
+            const float RoofZ = Height + 42.0f * Scale;
+            const float RoofWidth = 180.0f * Scale;
+            if (S.bHouseRoofWhole)
+            {
+                EmitHouseLocal(ERole::HouseRoof, {0.0f, 0.0f, Height}, {Scale, Scale, Scale});
+            }
+            else if (IsLowlands(S.Format))
+            {
+                EmitHouseLocal(ERole::Roof, {0.0f, 0.0f, RoofZ}, {(Width + 80.0f * Scale) / 100.0f, (Depth + 80.0f * Scale) / 100.0f, 1.35f * Scale});
+            }
+            else
+            {
+                EmitHouseLocal(ERole::Roof, {0.0f, -72.0f * Scale, RoofZ}, {(Width + 35.0f * Scale) / 100.0f, RoofWidth / 100.0f, 0.16f * Scale}, 0.0f, 0.0f, 45.0f);
+                EmitHouseLocal(ERole::Roof, {0.0f, 72.0f * Scale, RoofZ}, {(Width + 35.0f * Scale) / 100.0f, RoofWidth / 100.0f, 0.16f * Scale}, 0.0f, 0.0f, -45.0f);
+            }
+            EmitHouseLocal(ERole::Timber, {0.0f, 0.0f, Height + 95.0f * Scale}, {(Width + 45.0f * Scale) / 100.0f, 0.17f * Scale, 0.17f * Scale});
+            if (S.bDetails)
+            {
+                EmitHouseLocal(ERole::Door, {Width * 0.5f + 2.0f, 0.0f, 100.0f * Scale}, {0.12f * Scale, 0.80f * Scale, 2.0f * Scale});
+                for (int Floor = 0; Floor < Floors; ++Floor)
+                {
+                    const float Z = (140.0f + static_cast<float>(Floor) * 265.0f) * Scale;
+                    EmitHouseLocal(ERole::Window, {Width * 0.5f + 3.0f, -75.0f * Scale, Z}, {0.10f * Scale, 0.60f * Scale, 0.80f * Scale});
+                    EmitHouseLocal(ERole::Window, {Width * 0.5f + 3.0f, 75.0f * Scale, Z}, {0.10f * Scale, 0.60f * Scale, 0.80f * Scale});
+                    if (Floor > 0) EmitHouseLocal(ERole::Timber, {0.0f, 0.0f, static_cast<float>(Floor) * 265.0f * Scale}, {(Width + 8.0f * Scale) / 100.0f, (Depth + 8.0f * Scale) / 100.0f, 0.15f * Scale});
+                }
+                for (int Corner = 0; Corner < 4; ++Corner)
+                {
+                    const float X = (Corner & 1) ? Width * 0.5f : -Width * 0.5f;
+                    const float Y = (Corner & 2) ? Depth * 0.5f : -Depth * 0.5f;
+                    EmitHouseLocal(ERole::Timber, {X, Y, Height * 0.5f}, {0.18f * Scale, 0.18f * Scale, Height / 100.0f});
+                }
+                EmitHouseLocal(ERole::Timber, {-80.0f * Scale, 35.0f * Scale, Height + 80.0f * Scale}, {0.55f * Scale, 0.55f * Scale, 1.6f * Scale});
+            }
+        }
+        if (S.bProps)
+        {
+            EmitHouseLocal(ERole::Crate, {Width * 0.5f + 70.0f * Scale, -100.0f * Scale, 35.0f * Scale}, {0.7f * Scale, 0.7f * Scale, 0.7f * Scale}, 0.0f, 12.0f);
+            EmitHouseLocal(ERole::Barrel, {Width * 0.5f + 70.0f * Scale, 95.0f * Scale, 45.0f * Scale}, {0.65f * Scale, 0.65f * Scale, 0.9f * Scale});
+        }
+    }
+
     template <typename TEmit>
     inline void BuildSettlement(const FSettings& S, TEmit&& Emit)
     {
         int Serial = 0;
-        const auto EmitItem = [&](ERole Role, const FVector3& Location, const FVector3& Scale, float Pitch = 0.0f, float Yaw = 0.0f, float Roll = 0.0f, int District = -1)
+        const auto EmitItem = [&](ERole Role, const FVector3& Location, const FVector3& Scale, float Pitch = 0.0f, float Yaw = 0.0f, float Roll = 0.0f, int District = -1, int HouseIndex = -1, const FVector3& HouseAnchor = {})
         {
-            Emit(FItem{Role, Location, Scale, Pitch, Yaw, Roll, PointSeed(S.Seed, Serial), District >= 0 ? District : DistrictFor(S, Location)});
+            Emit(FItem{Role, Location, Scale, Pitch, Yaw, Roll, PointSeed(S.Seed, Serial), District >= 0 ? District : DistrictFor(S, Location), HouseIndex, HouseAnchor});
             ++Serial;
         };
         const auto EmitLocal = [&](ERole Role, const FVector3& Center, float Yaw, const FVector3& Local, const FVector3& Scale, float Pitch = 0.0f, float LocalYaw = 0.0f, float Roll = 0.0f, int District = -1)
@@ -1195,59 +1522,8 @@ namespace MedievalVillage::Layout
         for (int Index = 0; Index < S.HouseCount; ++Index)
         {
             const FPlot Plot = JitterPlot(S, PlotFor(S, Index), Index);
-            const FVector3& Center = Plot.Center;
-            const float Scale = Plot.Scale;
-            const int Floors = FloorsFor(S);
-            const float Height = (250.0f + Unit(S.Seed, 2000 + Index) * 55.0f + static_cast<float>(Floors - 1) * 265.0f) * Scale;
-            const float Width = 320.0f * Scale;
-            const float Depth = 260.0f * Scale;
-            const float Facing = Plot.Yaw;
             const int District = Format == EFormat::TownCrossingFerry ? (S.DistrictCount > 0 ? ClampInt(2, 0, S.DistrictCount - 1) : 0) : (Format == EFormat::TownKapishcheCamps || Format == EFormat::CityOkoCathedral ? (S.DistrictCount > 0 ? Plot.District % S.DistrictCount : 0) : -1);
-            const auto EmitHouse = [&](ERole Role, const FVector3& Location, const FVector3& Scale, float Pitch = 0.0f, float Yaw = 0.0f, float Roll = 0.0f) { EmitItem(Role, Location, Scale, Pitch, Yaw, Roll, District); };
-            const auto EmitHouseLocal = [&](ERole Role, const FVector3& Local, const FVector3& Scale, float Pitch = 0.0f, float LocalYaw = 0.0f, float Roll = 0.0f) { EmitLocal(Role, Center, Facing, Local, Scale, Pitch, LocalYaw, Roll, District); };
-            if (S.bHouseWhole)
-            {
-                EmitHouse(ERole::House, Center, {Scale, Scale, Scale * (1.0f + static_cast<float>(Floors - 1) * 0.65f)}, 0.0f, Facing);
-            }
-            else
-            {
-                EmitHouseLocal(ERole::Wall, {0.0f, 0.0f, Height * 0.5f}, {Width / 100.0f, Depth / 100.0f, Height / 100.0f});
-                const float RoofZ = Height + 42.0f * Scale;
-                const float RoofWidth = 180.0f * Scale;
-                if (IsLowlands(Format))
-                {
-                    EmitHouseLocal(ERole::Roof, {0.0f, 0.0f, RoofZ}, {(Width + 80.0f * Scale) / 100.0f, (Depth + 80.0f * Scale) / 100.0f, 1.35f * Scale});
-                }
-                else
-                {
-                    EmitHouseLocal(ERole::Roof, {0.0f, -72.0f * Scale, RoofZ}, {(Width + 35.0f * Scale) / 100.0f, RoofWidth / 100.0f, 0.16f * Scale}, 0.0f, 0.0f, 45.0f);
-                    EmitHouseLocal(ERole::Roof, {0.0f, 72.0f * Scale, RoofZ}, {(Width + 35.0f * Scale) / 100.0f, RoofWidth / 100.0f, 0.16f * Scale}, 0.0f, 0.0f, -45.0f);
-                }
-                EmitHouseLocal(ERole::Timber, {0.0f, 0.0f, Height + 95.0f * Scale}, {(Width + 45.0f * Scale) / 100.0f, 0.17f * Scale, 0.17f * Scale});
-                if (S.bDetails)
-                {
-                    EmitHouseLocal(ERole::Door, {Width * 0.5f + 2.0f, 0.0f, 75.0f * Scale}, {0.12f * Scale, 0.72f * Scale, 1.5f * Scale});
-                    for (int Floor = 0; Floor < Floors; ++Floor)
-                    {
-                        const float Z = (140.0f + static_cast<float>(Floor) * 265.0f) * Scale;
-                        EmitHouseLocal(ERole::Window, {Width * 0.5f + 3.0f, -75.0f * Scale, Z}, {0.10f * Scale, 0.52f * Scale, 0.65f * Scale});
-                        EmitHouseLocal(ERole::Window, {Width * 0.5f + 3.0f, 75.0f * Scale, Z}, {0.10f * Scale, 0.52f * Scale, 0.65f * Scale});
-                        if (Floor > 0) EmitHouseLocal(ERole::Timber, {0.0f, 0.0f, static_cast<float>(Floor) * 265.0f * Scale}, {(Width + 8.0f * Scale) / 100.0f, (Depth + 8.0f * Scale) / 100.0f, 0.15f * Scale});
-                    }
-                    for (int Corner = 0; Corner < 4; ++Corner)
-                    {
-                        const float X = (Corner & 1) ? Width * 0.5f : -Width * 0.5f;
-                        const float Y = (Corner & 2) ? Depth * 0.5f : -Depth * 0.5f;
-                        EmitHouseLocal(ERole::Timber, {X, Y, Height * 0.5f}, {0.18f * Scale, 0.18f * Scale, Height / 100.0f});
-                    }
-                    EmitHouseLocal(ERole::Timber, {-80.0f * Scale, 35.0f * Scale, Height + 80.0f * Scale}, {0.55f * Scale, 0.55f * Scale, 1.6f * Scale});
-                }
-            }
-            if (S.bProps)
-            {
-                EmitHouseLocal(ERole::Crate, {Width * 0.5f + 70.0f * Scale, -100.0f * Scale, 35.0f * Scale}, {0.7f * Scale, 0.7f * Scale, 0.7f * Scale}, 0.0f, 12.0f);
-                EmitHouseLocal(ERole::Barrel, {Width * 0.5f + 70.0f * Scale, 95.0f * Scale, 45.0f * Scale}, {0.65f * Scale, 0.65f * Scale, 0.9f * Scale});
-            }
+            BuildHouse(S, Plot, Index, EmitItem, District);
         }
 
         if (S.bWell && HasWell(Format))
@@ -1487,15 +1763,25 @@ namespace MedievalVillage::Layout
     void BuildCanonicalFeatures(const FSettings& S, TEmit&& Emit);
 
     template <typename TEmit>
-    inline void Build(const FSettings& InSettings, TEmit&& Emit)
+    void BuildLargeCity(const FSettings& S, TEmit&& Emit);
+
+    void ApplyEnvironment(const FSettings& S, std::vector<FItem>& Items);
+
+    template <typename TEmit>
+    inline void Build(const FSettings& InSettings, TEmit&& EmitOutput)
     {
         const FSettings S = Sanitize(InSettings);
+        std::vector<FItem> Items;
+        const auto Emit = [&Items](const FItem& Item) { Items.push_back(Item); };
         if (S.Format == EFormat::VillageRing) BuildVillageRing(S, Emit);
+        else if (IsLargeCity(S)) BuildLargeCity(S, Emit);
         else
         {
             BuildSettlement(S, Emit);
             BuildCanonicalFeatures(S, Emit);
         }
+        ApplyEnvironment(S, Items);
+        for (const FItem& Item : Items) EmitOutput(Item);
     }
 
     inline const char* RoleName(ERole Role)
@@ -1567,6 +1853,9 @@ namespace MedievalVillage::Layout
             case ERole::MetalCore: return "MetalCore";
             case ERole::Cistern: return "Cistern";
             case ERole::Oko: return "Oko";
+            case ERole::DistrictGround: return "DistrictGround";
+            case ERole::HouseFloor: return "HouseFloor";
+            case ERole::HouseRoof: return "HouseRoof";
             default: return "Unknown";
         }
     }
@@ -1574,3 +1863,5 @@ namespace MedievalVillage::Layout
 
 // Format-specific infrastructure is separate from the shared kernel; it only uses the standard library.
 #include "MedievalVillageCanonical.h"
+#include "MedievalVillageLargeCity.h"
+#include "MedievalVillageEnvironment.h"
