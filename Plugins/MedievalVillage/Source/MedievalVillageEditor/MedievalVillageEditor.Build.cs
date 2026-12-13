@@ -14,7 +14,7 @@ public class MedievalVillageEditor : ModuleRules
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "UnrealEd", "AssetRegistry", "AssetTools", "BlueprintGraph", "KismetCompiler",
-            "MeshDescription", "StaticMeshDescription", "StructUtils", "Projects", "RenderCore", "RHI"
+            "MeshDescription", "StaticMeshDescription", "Projects", "RenderCore", "RHI"
         });
     }
 }

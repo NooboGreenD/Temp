@@ -8,12 +8,8 @@ public class MedievalVillage : ModuleRules
 
         PublicDependencyModuleNames.AddRange(new[]
         {
+            // UE 5.8 PropertyBag lives in CoreUObject; the standalone StructUtils plugin is deprecated.
             "Core", "CoreUObject", "Engine", "PCG", "Landscape"
-        });
-
-        PrivateDependencyModuleNames.AddRange(new[]
-        {
-            "StructUtils"
         });
 
         if (Target.bBuildEditor)
