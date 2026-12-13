@@ -58,7 +58,7 @@ bash tests/run_tests.sh
 # Альтернатива: CXX=clang++ bash tests/run_tests.sh
 ```
 
-Требования: C++17-компилятор (`g++` по умолчанию), Python 3, Git. Скрипт собирает `tests/layout_tests.cpp` с `-Wall -Wextra -Wpedantic -Werror -O2`, запускает автономные тесты ядра, затем `tests/check_integration.py`. Временные бинарники удаляются; Python не требует сторонних пакетов. Статическая проверка также сравнивает 10 исходных PNG с `HEAD`.
+Требования: C++17-компилятор (`g++` по умолчанию), Python 3, Git. Скрипт собирает `tests/layout_tests.cpp` с `-Wall -Wextra -Wpedantic -Wshadow -Werror -O2`, запускает автономные тесты ядра, затем `tests/check_integration.py`. Временные бинарники удаляются; Python не требует сторонних пакетов. Статическая проверка также сравнивает 10 исходных PNG с `HEAD` и сверяет сигнатуры UE 5.8 `TBitArray::SetNum` и `UPCGGraphInputOutputSettings::AddPin` на заглушках.
 
 Тесты ядра проверяют:
 

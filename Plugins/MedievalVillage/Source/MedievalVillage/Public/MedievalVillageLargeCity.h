@@ -174,9 +174,9 @@ namespace MedievalVillage::Layout
             }
             const float Radius = std::sqrt((Plot.Center.X - C.X) * (Plot.Center.X - C.X) + (Plot.Center.Y - C.Y) * (Plot.Center.Y - C.Y));
             float Shifted = Degrees(std::atan2(Plot.Center.Y - C.Y, Plot.Center.X - C.X));
-            for (int Index = 1; Index < 6; ++Index)
+            for (int BoundaryIndex = 1; BoundaryIndex < 6; ++BoundaryIndex)
             {
-                const float Boundary = HarborEdges[Index];
+                const float Boundary = HarborEdges[BoundaryIndex];
                 const float Clearance = ClampFloat(Degrees(std::atan2(HarborCanalWidth(S.Radius) * 0.5f + 200.0f, Radius)), 0.0f, 9.0f);
                 if (std::abs(Shifted - Boundary) < Clearance)
                 {

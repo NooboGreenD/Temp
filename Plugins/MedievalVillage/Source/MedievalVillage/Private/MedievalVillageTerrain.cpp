@@ -304,7 +304,7 @@ namespace MedievalVillage::Terrain
         const int32 LayerIndex = Landscape->GetLayerIndex(Guid);
         const int32 LayerCount = Landscape->GetEditLayersConst().Num();
         TBitArray<> Active;
-        Active.SetNum(LayerCount);
+        Active.SetNum(LayerCount, false);
         for (int32 Index = 0; Index < LayerCount; ++Index)
         {
             const ULandscapeEditLayerBase* Other = Landscape->GetEditLayerConst(Index);

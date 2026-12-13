@@ -6,7 +6,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 CXX="${CXX:-g++}"
 
-"$CXX" -std=c++17 -Wall -Wextra -Wpedantic -Werror -O2 \
+"$CXX" -std=c++17 -Wall -Wextra -Wpedantic -Wshadow -Werror -O2 \
   -I "$ROOT/Plugins/MedievalVillage/Source/MedievalVillage/Public" \
   "$ROOT/tests/layout_tests.cpp" -o "$WORK/layout_tests"
 "$WORK/layout_tests"

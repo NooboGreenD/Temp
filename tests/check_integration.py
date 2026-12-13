@@ -72,6 +72,14 @@ def braced_block(text, start):
     return ""
 
 
+def compile_snippet(source, name, message):
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / (name + ".cpp")
+        path.write_text(source, encoding="utf-8")
+        result = subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-Wall", "-Wextra", "-Wpedantic", "-Werror", "-fsyntax-only", str(path)], capture_output=True, text=True)
+    check(result.returncode == 0, f"{message}: {result.stderr}")
+
+
 def check_editor_logging(builder):
     match = re.search(r"\bif\s*\(bVerbose\)\s*\{", builder)
     check(match is not None, "asset creation must guard verbose logging")
@@ -88,11 +96,33 @@ enum ELogVerbosity { Log, Error };
 namespace P { inline const char* GraphObject = ""; inline const char* BlueprintObject = ""; }
 void Check(bool bVerbose, bool bOk) {
 """ + block + "\n}\n"
-    with tempfile.TemporaryDirectory() as directory:
-        path = Path(directory) / "editor_logging.cpp"
-        path.write_text(source, encoding="utf-8")
-        result = subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-Wall", "-Wextra", "-Wpedantic", "-Werror", "-fsyntax-only", str(path)], capture_output=True, text=True)
-    check(result.returncode == 0, f"editor logging must be safe with UE_LOG expansion: {result.stderr}")
+    compile_snippet(source, "editor_logging", "editor logging must be safe with UE_LOG expansion")
+
+
+def check_editor_api_usage(builder, terrain):
+    bit = re.search(r"\bTBitArray<>\s+Active;\s*Active\.SetNum\([^;]+;", terrain)
+    check(bit is not None, "Landscape layer mask must initialize TBitArray explicitly")
+    pin = re.search(r"\bif\s*\(!Graph->GetInputNode\(\)->GetOutputPin\(Pin\.Label\)\)\s*\{", builder)
+    check(pin is not None, "graph input pin creation must check existing pins")
+    pin_block = braced_block(builder, pin.start())
+    check(bool(pin_block), "graph input pin creation block must be closed")
+    check("AddedPin.Label != Pin.Label" in pin_block, "graph input pin creation must check the returned label")
+    # These stubs mirror the UE 5.8 signatures; -Werror catches an ignored nodiscard
+    # result and the missing SetNum initializer without an Unreal installation.
+    source = """
+struct FName {
+    int Value = 0;
+    bool operator!=(const FName& Other) const { return Value != Other.Value; }
+};
+struct FPCGPinProperties { FName Label; };
+struct FInput { [[nodiscard]] const FPCGPinProperties& AddPin(const FPCGPinProperties& Pin) { return Pin; } };
+struct FNode { bool GetOutputPin(FName) { return false; } };
+struct FGraph { FNode* GetInputNode() { return &Node; } FNode Node; };
+template<class = int> struct TBitArray { void SetNum(int, bool) {} };
+bool Check(int LayerCount, FGraph* Graph, FInput* Input, const FPCGPinProperties& Pin) {
+    bool bChanged = false;
+""" + bit.group() + "\n" + pin_block + "\nreturn bChanged;\n}\n"
+    compile_snippet(source, "editor_api_usage", "UE 5.8 bit array and nodiscard pin APIs must compile")
 
 
 def main():
@@ -100,12 +130,14 @@ def main():
     check(descriptor["EngineVersion"] == "5.8.0", "plugin targets Unreal 5.8")
     check(descriptor["CanContainContent"] is True, "plugin supports content")
     check({(m["Name"], m["Type"]) for m in descriptor["Modules"]} == {("MedievalVillage", "Runtime"), ("MedievalVillageEditor", "Editor")}, "runtime/editor modules")
-    for dependency in ("PCG", "StructUtils"):
-        check(any(p["Name"] == dependency and p["Enabled"] for p in descriptor["Plugins"]), f"{dependency} plugin dependency")
+    check(any(p["Name"] == "PCG" and p["Enabled"] for p in descriptor["Plugins"]), "PCG plugin dependency")
+    check(not any(p["Name"] == "StructUtils" for p in descriptor["Plugins"]), "deprecated StructUtils plugin must not be a dependency")
     runtime_build = read(PLUGIN / "Source" / "MedievalVillage" / "MedievalVillage.Build.cs")
     editor_build = read(PLUGIN / "Source" / "MedievalVillageEditor" / "MedievalVillageEditor.Build.cs")
     check("\"PCG\"" in runtime_build, "runtime PCG module dependency")
-    check("\"StructUtils\"" in runtime_build and "\"StructUtils\"" in editor_build, "runtime and editor StructUtils module dependencies")
+    check("\"CoreUObject\"" in runtime_build and "\"CoreUObject\"" in editor_build, "PropertyBag is provided by CoreUObject in UE 5.8")
+    check("\"StructUtils\"" not in runtime_build and "\"StructUtils\"" not in editor_build, "deprecated StructUtils module must not be a dependency")
+    check('#include "StructUtils/PropertyBag.h"' in read(PRIVATE / "MedievalVillageActor.cpp") and '#include "StructUtils/PropertyBag.h"' in read(EDITOR / "MedievalVillageAssetBuilder.cpp"), "PropertyBag header remains explicitly included from CoreUObject")
     check("\"MeshDescription\"" in editor_build, "editor mesh module dependency")
 
     kernel = read(PUBLIC / "MedievalVillageLayout.h")
@@ -189,6 +221,7 @@ def main():
     for token in ("GetOnSplineChanged", "ReadSpline", "ReadPolyline", "GetInputsByPin", "SampleLayoutHeight", "ProjectTerrain", "FQuat::FindBetweenNormals", "ResolveMesh(*Settings, Item, bCustomMesh)"):
         check(token in element or token in actor_cpp, f"environment wiring missing: {token}")
     terrain = read(PRIVATE / "MedievalVillageTerrain.cpp")
+    check_editor_api_usage(builder, terrain)
     for token in ("FScopedTransaction", "CreateLayer", "GetHeightDataFast", "SetHeightData", "RequestLayersContentUpdateForceAll", "SelectiveRenderEditLayersHeightmaps", "GetNumberOfSplineSegments", "IsClosedLoop"):
         check(token in terrain, f"Landscape and spline API missing: {token}")
     check("\"Landscape\"" in runtime_build and "\"Landscape\"" in editor_build, "Landscape module dependency")

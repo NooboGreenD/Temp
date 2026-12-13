@@ -459,7 +459,12 @@ namespace
         bool bChanged = false;
         for (const FPCGPinProperties& Pin : Pins)
         {
-            if (!Graph->GetInputNode()->GetOutputPin(Pin.Label)) { Input->AddPin(Pin); bChanged = true; }
+            if (!Graph->GetInputNode()->GetOutputPin(Pin.Label))
+            {
+                const FPCGPinProperties& AddedPin = Input->AddPin(Pin);
+                if (AddedPin.Label != Pin.Label) return false;
+                bChanged = true;
+            }
         }
         if (bChanged) Graph->GetInputNode()->SetSettingsInterface(Input, true);
         for (const FPCGPinProperties& Pin : Pins) if (!Connect(Graph, Graph->GetInputNode(), Pin.Label, LayoutNode, Pin.Label)) return false;
