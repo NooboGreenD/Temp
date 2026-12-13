@@ -1,0 +1,249 @@
+#pragma once
+
+#include "GameFramework/Actor.h"
+#include "MedievalVillageTypes.h"
+#include "Engine/StaticMesh.h"
+#include "PCGComponent.h"
+#include "PCGGraph.h"
+#include "UObject/SoftObjectPtr.h"
+#if WITH_EDITOR
+#include "Containers/Ticker.h"
+#include "UObject/UnrealType.h"
+#endif
+#include "MedievalVillageActor.generated.h"
+
+class UBoxComponent;
+class UStaticMesh;
+class UPCGGraphInterface;
+
+/** Blueprintable editor actor that drives the Medieval Village PCG graph. */
+UCLASS(BlueprintType, Blueprintable, ClassGroup = (Procedural), meta = (DisplayName = "Medieval Village Actor"))
+class MEDIEVALVILLAGE_API AMedievalVillageActor : public AActor
+{
+    GENERATED_BODY()
+
+public:
+    AMedievalVillageActor();
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Village|Components")
+    TObjectPtr<UBoxComponent> VillageBounds;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Village|Components")
+    TObjectPtr<UPCGComponent> PCG;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Generation", meta = (DisplayName = "Auto Generate", Tooltip = "Generate on placement and when settings change. Clear suspends generation until Generate is called."))
+    bool bAutoGenerate = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Generation", meta = (DisplayName = "Seed", Tooltip = "Same seed and settings produce the same layout. Change it to get another village."))
+    int32 Seed = 1337;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Graph", meta = (DisplayName = "PCG Graph", Tooltip = "Defaults to /Game/MedievalVillage/PCG_MedievalVillage. Custom graphs must expose the same parameter names."))
+    TSoftObjectPtr<UPCGGraphInterface> GraphAsset;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (DisplayName = "Settlement format", Tooltip = "Select a village, town or city preset. The original Village Ring remains available."))
+    EVillageSettlementFormat SettlementFormat = EVillageSettlementFormat::VillageRing;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (ClampMin = "-1", ClampMax = "160", UIMin = "0", UIMax = "160", Tooltip = "-1 uses the preset default; 0 removes houses."))
+    int32 HouseCount = -1;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (ClampMin = "0", ClampMax = "100", UIMin = "0", UIMax = "100"))
+    int32 TreeCount = 12;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (ClampMin = "-1", ClampMax = "100000", UIMin = "1000", UIMax = "10000", Units = "cm", Tooltip = "-1 uses the format default. Unreal units are centimeters; up to 100000 (1 km radius)."))
+    float VillageRadius = -1.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (ClampMin = "0", ClampMax = "8", UIMin = "0", UIMax = "8", Tooltip = "0 uses the format default. Controls rings, spokes or terraces where applicable."))
+    int32 DistrictCount = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (ClampMin = "1", ClampMax = "8", UIMin = "1", UIMax = "8", Tooltip = "City buildings only; villages are one floor and towns are two."))
+    int32 CityFloors = 3;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (ClampMin = "80", ClampMax = "600", UIMin = "80", UIMax = "600", Units = "cm"))
+    float StreetWidth = 180.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Scale", meta = (ClampMin = "0.5", ClampMax = "2", UIMin = "0.5", UIMax = "2", Tooltip = "Scales houses; large houses are automatically reduced if the ring would overlap."))
+    float HouseScale = 1.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Scale", meta = (ClampMin = "0.5", ClampMax = "2", UIMin = "0.5", UIMax = "2"))
+    float TreeScale = 1.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Scale", meta = (ClampMin = "0.5", ClampMax = "2", UIMin = "0.5", UIMax = "2"))
+    float TowerScale = 1.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Scale", meta = (ClampMin = "0.5", ClampMax = "2", UIMin = "0.5", UIMax = "2"))
+    float WellScale = 1.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Scale", meta = (ClampMin = "0.5", ClampMax = "2", UIMin = "0.5", UIMax = "2"))
+    float FenceScale = 1.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features")
+    bool bIncludeGround = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features")
+    bool bIncludeRoads = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features")
+    bool bIncludeTower = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features")
+    bool bIncludeWell = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features")
+    bool bIncludeTrees = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features")
+    bool bIncludeFences = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features")
+    bool bIncludeProps = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features", meta = (Tooltip = "Doors, windows, timber beams and chimney details."))
+    bool bIncludeDetails = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features", meta = (Tooltip = "Fortifications for city presets and fortress towns."))
+    bool bIncludeCityWalls = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features", meta = (Tooltip = "Central landmark, civic structures and format-specific landmarks."))
+    bool bIncludeCityLandmarks = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features", meta = (Tooltip = "Water, bridges and docks in formats that support them."))
+    bool bIncludeWater = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features", meta = (Tooltip = "Rail spine in station, industrial, capital and harbor formats."))
+    bool bIncludeRail = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features", meta = (Tooltip = "A fenced Vein / Oskolok marker; cyan by default."))
+    bool bIncludeVeins = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features", meta = (Tooltip = "Apply flat village materials to default primitives only. Custom meshes keep their own materials."))
+    bool bUseDefaultMaterials = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "House (whole)", Tooltip = "Optional complete house. Replaces walls, roofs and details. Ground pivot, forward +X, about 400 x 350 x 400 cm."))
+    TSoftObjectPtr<UStaticMesh> HouseMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Wall primitive", Tooltip = "Optional replacement for house/tower walls. Default: 100 cm cube."))
+    TSoftObjectPtr<UStaticMesh> WallMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Roof primitive", Tooltip = "Optional replacement for the two sloped house roof panels. Default: 100 cm cube."))
+    TSoftObjectPtr<UStaticMesh> RoofMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Tower (whole)", Tooltip = "Optional complete tower. Ground pivot, about 300 x 300 x 850 cm."))
+    TSoftObjectPtr<UStaticMesh> TowerMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Tower / well roof", Tooltip = "Optional conical roof replacement. Default: cone, 100 cm height."))
+    TSoftObjectPtr<UStaticMesh> TowerRoofMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Well (whole)", Tooltip = "Optional complete well. Ground pivot, about 200 x 200 x 320 cm."))
+    TSoftObjectPtr<UStaticMesh> WellMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Tree (whole)", Tooltip = "Optional complete tree. Ground pivot, about 300 x 300 x 650 cm."))
+    TSoftObjectPtr<UStaticMesh> TreeMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Tree trunk", Tooltip = "Optional replacement for trunk cylinders. Default: 100 cm cylinder."))
+    TSoftObjectPtr<UStaticMesh> TrunkMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Tree canopy", Tooltip = "Optional replacement for canopy cones. Default: cone, 100 cm height."))
+    TSoftObjectPtr<UStaticMesh> CanopyMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Fence segment (whole)", Tooltip = "Optional fence segment. Replaces rails and posts. Forward +X, about 200 x 30 x 150 cm."))
+    TSoftObjectPtr<UStaticMesh> FenceMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Props", Tooltip = "Optional replacement for crates and barrels. Use a centered pivot."))
+    TSoftObjectPtr<UStaticMesh> PropMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Ground primitive", Tooltip = "Optional ground replacement. Default: 100 cm cube."))
+    TSoftObjectPtr<UStaticMesh> GroundMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Road primitive", Tooltip = "Optional road replacement. Default: 100 cm cube."))
+    TSoftObjectPtr<UStaticMesh> RoadMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Plaza primitive", Tooltip = "Optional plaza replacement. Default: 100 cm cylinder."))
+    TSoftObjectPtr<UStaticMesh> PlazaMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "City wall segment", Tooltip = "City wall; default 100 cm cube."))
+    TSoftObjectPtr<UStaticMesh> CityWallMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "City gate", Tooltip = "City gate; default 100 cm cube."))
+    TSoftObjectPtr<UStaticMesh> CityGateMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "City tower", Tooltip = "City tower; default 100 cm cube."))
+    TSoftObjectPtr<UStaticMesh> CityTowerMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "District plaza", Tooltip = "District plaza; default 100 cm cylinder."))
+    TSoftObjectPtr<UStaticMesh> DistrictPlazaMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Landmark (whole)", Tooltip = "Ground pivot; replaces the landmark base and details."))
+    TSoftObjectPtr<UStaticMesh> LandmarkMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Chapel", Tooltip = "Chapel body; default 100 cm cube."))
+    TSoftObjectPtr<UStaticMesh> ChapelMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Industrial building", Tooltip = "Industrial building; default 100 cm cube."))
+    TSoftObjectPtr<UStaticMesh> IndustrialMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Civic building", Tooltip = "Civic building; default 100 cm cube."))
+    TSoftObjectPtr<UStaticMesh> CivicMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Water", Tooltip = "Water surface; default 100 cm cube."))
+    TSoftObjectPtr<UStaticMesh> WaterMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Bridge", Tooltip = "Bridge segment; default 100 cm cube."))
+    TSoftObjectPtr<UStaticMesh> BridgeMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Dock", Tooltip = "Dock segment; default 100 cm cube."))
+    TSoftObjectPtr<UStaticMesh> DockMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Rail", Tooltip = "Rail segment; default 100 cm cube."))
+    TSoftObjectPtr<UStaticMesh> RailMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Market stall", Tooltip = "Market stall; default 100 cm cube."))
+    TSoftObjectPtr<UStaticMesh> MarketStallMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Vein / Oskolok", Tooltip = "Vein marker; default cone, 100 cm height."))
+    TSoftObjectPtr<UStaticMesh> VeinMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Canal bank", Tooltip = "Canal bank segment; default 100 cm cube."))
+    TSoftObjectPtr<UStaticMesh> CanalBankMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Terrace platform", Tooltip = "Terrace platform; default 100 cm cube."))
+    TSoftObjectPtr<UStaticMesh> TerraceMesh;
+
+    UFUNCTION(BlueprintCallable, CallInEditor, Category = "Village|Generation", meta = (DisplayName = "Generate Village", Tooltip = "Generate or regenerate the village. Re-enables automatic generation after Clear."))
+    void GenerateVillage();
+
+    UFUNCTION(BlueprintCallable, CallInEditor, Category = "Village|Generation", meta = (DisplayName = "Clear Village", Tooltip = "Remove generated PCG components and suspend auto-generation until Generate is called."))
+    void ClearVillage();
+
+    UFUNCTION(BlueprintCallable, CallInEditor, Category = "Village|Generation", meta = (DisplayName = "Regenerate With Seed"))
+    void RegenerateVillage(int32 NewSeed);
+
+    UFUNCTION(BlueprintPure, Category = "Village|Generation", meta = (DisplayName = "Is Village Generating"))
+    bool IsVillageGenerating() const;
+
+protected:
+    virtual void OnConstruction(const FTransform& Transform) override;
+    virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+    virtual void BeginDestroy() override;
+
+#if WITH_EDITOR
+    virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+    virtual void PostEditMove(bool bFinished) override;
+#endif
+
+private:
+    bool ConfigurePCG();
+    void UpdateBounds();
+    void RequestGeneration(bool bManual = false);
+    void RunGeneration();
+
+    UPROPERTY()
+    bool bGenerationEnabled = true;
+
+#if WITH_EDITOR
+    FTSTicker::FDelegateHandle GenerationTicker;
+    int32 GenerationAttempts = 0;
+    bool bTickerScheduled = false;
+    bool bManualGenerationPending = false;
+#endif
+};

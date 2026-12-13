@@ -1,0 +1,12 @@
+# Unreal Editor / UBT artifacts (the repository itself is a plugin, not a project).
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+.vs/
+.vscode/
+*.sln
+*.vcxproj*
+*.code-workspace
+*.pyc
+__pycache__/
