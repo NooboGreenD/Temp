@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Static contract checks for the plugin; this does not replace an Unreal Editor build."""
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,14 +54,59 @@ def properties(text):
     return set(re.findall(r"\b(?:bool|int32|float|TSoftObjectPtr<[^>]+>|EVillageSettlementFormat)\s+(\w+)(?:\s*[=;])", text))
 
 
+def braced_block(text, start):
+    # Mask comments and literals so braces inside log messages do not change the nesting.
+    masked = re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
+                    lambda match: " " * len(match.group()), text, flags=re.S)
+    opening = masked.find("{", start)
+    if opening < 0:
+        return ""
+    depth = 0
+    for index in range(opening, len(masked)):
+        if masked[index] == "{":
+            depth += 1
+        elif masked[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:index + 1]
+    return ""
+
+
+def check_editor_logging(builder):
+    match = re.search(r"\bif\s*\(bVerbose\)\s*\{", builder)
+    check(match is not None, "asset creation must guard verbose logging")
+    block = braced_block(builder, match.start())
+    check(bool(block), "asset creation logging block must be closed")
+    # UE_LOG expands to multiple statements and ends in a semicolon. Compiling the
+    # actual editor block with that shape catches dangling else without needing Unreal.
+    source = """
+#define TEXT(Value) Value
+#define UE_LOG(...) do { } while (false);
+struct FLogCategory {};
+constexpr FLogCategory LogMedievalVillageAssets{};
+enum ELogVerbosity { Log, Error };
+namespace P { inline const char* GraphObject = ""; inline const char* BlueprintObject = ""; }
+void Check(bool bVerbose, bool bOk) {
+""" + block + "\n}\n"
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "editor_logging.cpp"
+        path.write_text(source, encoding="utf-8")
+        result = subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-Wall", "-Wextra", "-Wpedantic", "-Werror", "-fsyntax-only", str(path)], capture_output=True, text=True)
+    check(result.returncode == 0, f"editor logging must be safe with UE_LOG expansion: {result.stderr}")
+
+
 def main():
     descriptor = json.loads(read(PLUGIN / "MedievalVillage.uplugin"))
     check(descriptor["EngineVersion"] == "5.8.0", "plugin targets Unreal 5.8")
     check(descriptor["CanContainContent"] is True, "plugin supports content")
     check({(m["Name"], m["Type"]) for m in descriptor["Modules"]} == {("MedievalVillage", "Runtime"), ("MedievalVillageEditor", "Editor")}, "runtime/editor modules")
-    check(any(p["Name"] == "PCG" and p["Enabled"] for p in descriptor["Plugins"]), "PCG dependency")
-    check("\"PCG\"" in read(PLUGIN / "Source" / "MedievalVillage" / "MedievalVillage.Build.cs"), "runtime PCG module dependency")
-    check("\"MeshDescription\"" in read(PLUGIN / "Source" / "MedievalVillageEditor" / "MedievalVillageEditor.Build.cs"), "editor mesh module dependency")
+    for dependency in ("PCG", "StructUtils"):
+        check(any(p["Name"] == dependency and p["Enabled"] for p in descriptor["Plugins"]), f"{dependency} plugin dependency")
+    runtime_build = read(PLUGIN / "Source" / "MedievalVillage" / "MedievalVillage.Build.cs")
+    editor_build = read(PLUGIN / "Source" / "MedievalVillageEditor" / "MedievalVillageEditor.Build.cs")
+    check("\"PCG\"" in runtime_build, "runtime PCG module dependency")
+    check("\"StructUtils\"" in runtime_build and "\"StructUtils\"" in editor_build, "runtime and editor StructUtils module dependencies")
+    check("\"MeshDescription\"" in editor_build, "editor mesh module dependency")
 
     kernel = read(PUBLIC / "MedievalVillageLayout.h")
     types = read(PUBLIC / "MedievalVillageTypes.h")
@@ -79,6 +126,7 @@ def main():
     settings = read(PUBLIC / "PCGMedievalVillageSettings.h")
     actor_cpp = read(PRIVATE / "MedievalVillageActor.cpp")
     builder = read(EDITOR / "MedievalVillageAssetBuilder.cpp")
+    check_editor_logging(builder)
     element = read(PRIVATE / "PCGMedievalVillageSettings.cpp")
     editor_module = read(EDITOR / "MedievalVillageEditorModule.cpp")
     param_list = builder_params(builder)

@@ -682,8 +682,14 @@ bool FMedievalVillageAssetBuilder::CreateAssets(bool bVerbose)
 
     if (bVerbose)
     {
-        if (bOk) UE_LOG(LogMedievalVillageAssets, Log, TEXT("Medieval Village assets are ready: %s and %s"), P::GraphObject, P::BlueprintObject);
-        else UE_LOG(LogMedievalVillageAssets, Error, TEXT("Medieval Village asset creation failed. Check preceding errors and run Village.CreateAssets again."));
+        if (bOk)
+        {
+            UE_LOG(LogMedievalVillageAssets, Log, TEXT("Medieval Village assets are ready: %s and %s"), P::GraphObject, P::BlueprintObject);
+        }
+        else
+        {
+            UE_LOG(LogMedievalVillageAssets, Error, TEXT("Medieval Village asset creation failed. Check preceding errors and run Village.CreateAssets again."));
+        }
     }
     return bOk;
 }

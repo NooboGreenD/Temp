@@ -9,7 +9,7 @@
 ## 1. Сборка и запуск
 
 - [ ] Проект имеет C++-модуль; плагин находится в `Plugins/MedievalVillage`.
-- [ ] В **Edit → Plugins** включены `Medieval Village PCG` и `PCG`; редактор перезапущен.
+- [ ] В **Edit → Plugins** включены `Medieval Village PCG`, `PCG` и `StructUtils`; редактор перезапущен.
 - [ ] В **Output Log** нет ошибок компиляции `MedievalVillage` / `MedievalVillageEditor` и не отображается предупреждение «Plugin failed to load».
 - [ ] Открыт editor-уровень; дождитесь автоматического создания ассетов либо выполните `Village.CreateAssets`.
 - [ ] В Content Browser присутствуют `/Game/MedievalVillage/BP_MedievalVillage`, `/Game/MedievalVillage/PCG_MedievalVillage`, 3 меша и 11 материалов. Если нет, см. [установку](INSTALLATION.md).
