@@ -8,7 +8,7 @@ public class MedievalVillageEditor : ModuleRules
 
         PublicDependencyModuleNames.AddRange(new[]
         {
-            "Core", "CoreUObject", "Engine", "MedievalVillage", "PCG"
+            "Core", "CoreUObject", "Engine", "MedievalVillage", "PCG", "Landscape"
         });
 
         PrivateDependencyModuleNames.AddRange(new[]

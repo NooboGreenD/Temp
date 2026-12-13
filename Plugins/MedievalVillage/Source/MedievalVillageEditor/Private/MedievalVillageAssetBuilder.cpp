@@ -21,6 +21,8 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "PCGEdge.h"
+#include "PCGInputOutputSettings.h"
+#include "Landscape.h"
 #include "PCGGraph.h"
 #include "PCGNode.h"
 #include "PCGPin.h"
@@ -147,7 +149,54 @@ namespace
             {P::SpireMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
             {P::MillMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
             {P::MineMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
-            {P::HospitalMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()}
+            {P::HospitalMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::UseStreetSplines, EPropertyBagPropertyType::Bool},
+            {P::UseStreetSpline2, EPropertyBagPropertyType::Bool},
+            {P::UseStreetSpline3, EPropertyBagPropertyType::Bool},
+            {P::UseStreamSpline, EPropertyBagPropertyType::Bool},
+            {P::ReplaceProceduralRoads, EPropertyBagPropertyType::Bool},
+            {P::ReplaceProceduralWater, EPropertyBagPropertyType::Bool},
+            {P::StreamBridges, EPropertyBagPropertyType::Bool},
+            {P::HistoricalLayout, EPropertyBagPropertyType::Bool},
+            {P::AlignHousesToStreets, EPropertyBagPropertyType::Bool},
+            {P::RealisticHouseScale, EPropertyBagPropertyType::Bool},
+            {P::HideGroundOnLandscape, EPropertyBagPropertyType::Bool},
+            {P::LandscapeMode, EPropertyBagPropertyType::Enum, StaticEnum<EVillageLandscapeMode>()},
+            {P::LandscapeOffset, EPropertyBagPropertyType::Float},
+            {P::LandscapeSampleStep, EPropertyBagPropertyType::Float},
+            {P::MaxSlopeDegrees, EPropertyBagPropertyType::Float},
+            {P::SplineSampleStep, EPropertyBagPropertyType::Float},
+            {P::StreamWidth, EPropertyBagPropertyType::Float},
+            {P::StreamDepth, EPropertyBagPropertyType::Float},
+            {P::StreamBankWidth, EPropertyBagPropertyType::Float},
+            {P::HousePathClearance, EPropertyBagPropertyType::Float},
+            {P::DeformationMode, EPropertyBagPropertyType::Enum, StaticEnum<EVillageDeformationMode>()},
+            {P::DeformationBlendWidth, EPropertyBagPropertyType::Float},
+            {P::BuildingPadRadius, EPropertyBagPropertyType::Float},
+            {P::FlattenHeightOffset, EPropertyBagPropertyType::Float},
+            {P::LandscapeActor, EPropertyBagPropertyType::SoftObject, ALandscape::StaticClass()},
+            {P::DistrictType1, EPropertyBagPropertyType::Enum, StaticEnum<EVillageDistrictType>()},
+            {P::DistrictType2, EPropertyBagPropertyType::Enum, StaticEnum<EVillageDistrictType>()},
+            {P::DistrictType3, EPropertyBagPropertyType::Enum, StaticEnum<EVillageDistrictType>()},
+            {P::DistrictType4, EPropertyBagPropertyType::Enum, StaticEnum<EVillageDistrictType>()},
+            {P::DistrictType5, EPropertyBagPropertyType::Enum, StaticEnum<EVillageDistrictType>()},
+            {P::DistrictType6, EPropertyBagPropertyType::Enum, StaticEnum<EVillageDistrictType>()},
+            {P::DistrictType7, EPropertyBagPropertyType::Enum, StaticEnum<EVillageDistrictType>()},
+            {P::DistrictType8, EPropertyBagPropertyType::Enum, StaticEnum<EVillageDistrictType>()},
+            {P::DistrictHouseMesh1, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::DistrictHouseMesh2, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::DistrictHouseMesh3, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::DistrictHouseMesh4, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::DistrictHouseMesh5, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::DistrictHouseMesh6, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::DistrictHouseMesh7, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::DistrictHouseMesh8, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::HouseVariantMesh1, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::HouseVariantMesh2, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::HouseVariantMesh3, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::HouseVariantMesh4, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::HouseFloorMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()},
+            {P::HouseRoofMesh, EPropertyBagPropertyType::SoftObject, UStaticMesh::StaticClass()}
         };
         return GraphParameters;
     }
@@ -289,6 +338,11 @@ namespace
         return Graph->SetGraphParameter(Name, Value) == EPropertyBagResult::Success;
     }
 
+    bool SetDefault(UPCGGraph* Graph, const FName Name, uint64 Value, const UEnum* Enum)
+    {
+        return Graph->SetGraphParameter(Name, Value, Enum) == EPropertyBagResult::Success;
+    }
+
     bool SetGraphDefaults(UPCGGraph* Graph)
     {
         bool bOk = Graph->SetGraphParameter(P::SettlementFormat, static_cast<uint64>(EVillageSettlementFormat::VillageRing), StaticEnum<EVillageSettlementFormat>()) == EPropertyBagResult::Success;
@@ -304,11 +358,33 @@ namespace
         bOk &= SetDefault(Graph, P::TowerScale, 1.0f);
         bOk &= SetDefault(Graph, P::WellScale, 1.0f);
         bOk &= SetDefault(Graph, P::FenceScale, 1.0f);
+        bOk &= SetDefault(Graph, P::LandscapeMode, static_cast<uint64>(EVillageLandscapeMode::None), StaticEnum<EVillageLandscapeMode>());
+        bOk &= SetDefault(Graph, P::LandscapeOffset, 0.0f);
+        bOk &= SetDefault(Graph, P::LandscapeSampleStep, 150.0f);
+        bOk &= SetDefault(Graph, P::MaxSlopeDegrees, 18.0f);
+        bOk &= SetDefault(Graph, P::SplineSampleStep, 250.0f);
+        bOk &= SetDefault(Graph, P::StreamWidth, 220.0f);
+        bOk &= SetDefault(Graph, P::StreamDepth, 100.0f);
+        bOk &= SetDefault(Graph, P::StreamBankWidth, 60.0f);
+        bOk &= SetDefault(Graph, P::HousePathClearance, 100.0f);
+        bOk &= SetDefault(Graph, P::DeformationMode, static_cast<uint64>(EVillageDeformationMode::None), StaticEnum<EVillageDeformationMode>());
+        bOk &= SetDefault(Graph, P::DeformationBlendWidth, 400.0f);
+        bOk &= SetDefault(Graph, P::BuildingPadRadius, 300.0f);
+        bOk &= SetDefault(Graph, P::FlattenHeightOffset, 0.0f);
+        bOk &= SetDefault(Graph, P::DistrictType1, static_cast<uint64>(EVillageDistrictType::Auto), StaticEnum<EVillageDistrictType>());
+        bOk &= SetDefault(Graph, P::DistrictType2, static_cast<uint64>(EVillageDistrictType::Auto), StaticEnum<EVillageDistrictType>());
+        bOk &= SetDefault(Graph, P::DistrictType3, static_cast<uint64>(EVillageDistrictType::Auto), StaticEnum<EVillageDistrictType>());
+        bOk &= SetDefault(Graph, P::DistrictType4, static_cast<uint64>(EVillageDistrictType::Auto), StaticEnum<EVillageDistrictType>());
+        bOk &= SetDefault(Graph, P::DistrictType5, static_cast<uint64>(EVillageDistrictType::Auto), StaticEnum<EVillageDistrictType>());
+        bOk &= SetDefault(Graph, P::DistrictType6, static_cast<uint64>(EVillageDistrictType::Auto), StaticEnum<EVillageDistrictType>());
+        bOk &= SetDefault(Graph, P::DistrictType7, static_cast<uint64>(EVillageDistrictType::Auto), StaticEnum<EVillageDistrictType>());
+        bOk &= SetDefault(Graph, P::DistrictType8, static_cast<uint64>(EVillageDistrictType::Auto), StaticEnum<EVillageDistrictType>());
         for (const FGraphParameter& Param : GetGraphParameters())
         {
             if (Param.Type == EPropertyBagPropertyType::Bool)
             {
-                bOk &= SetDefault(Graph, Param.Name, true);
+                const bool bDefault = Param.Name != P::UseStreetSplines && Param.Name != P::UseStreetSpline2 && Param.Name != P::UseStreetSpline3 && Param.Name != P::UseStreamSpline && Param.Name != P::ReplaceProceduralRoads && Param.Name != P::ReplaceProceduralWater && Param.Name != P::HistoricalLayout;
+                bOk &= SetDefault(Graph, Param.Name, bDefault);
             }
             else if (Param.Type == EPropertyBagPropertyType::SoftObject)
             {
@@ -370,11 +446,31 @@ namespace
         return nullptr;
     }
 
+    bool ConfigureInputPins(UPCGGraph* Graph, UPCGNode* LayoutNode)
+    {
+        if (!Graph || !Graph->GetInputNode() || !LayoutNode) return false;
+        UPCGGraphInputOutputSettings* Input = Cast<UPCGGraphInputOutputSettings>(Graph->GetInputNode()->GetSettings());
+        if (!Input) return false;
+        const FPCGPinProperties Pins[] = {
+            FPCGPinProperties(P::StreetSplinePin, EPCGDataType::PolyLine, true, true),
+            FPCGPinProperties(P::StreamSplinePin, EPCGDataType::PolyLine, false, false),
+            FPCGPinProperties(P::LandscapePin, EPCGDataType::Landscape, false, true)
+        };
+        bool bChanged = false;
+        for (const FPCGPinProperties& Pin : Pins)
+        {
+            if (!Graph->GetInputNode()->GetOutputPin(Pin.Label)) { Input->AddPin(Pin); bChanged = true; }
+        }
+        if (bChanged) Graph->GetInputNode()->SetSettingsInterface(Input, true);
+        for (const FPCGPinProperties& Pin : Pins) if (!Connect(Graph, Graph->GetInputNode(), Pin.Label, LayoutNode, Pin.Label)) return false;
+        return true;
+    }
+
     bool IsUpgradeParameter(const FName Name)
     {
         return Name == P::LayoutJitter || Name == P::StationMesh || Name == P::CraneMesh || Name == P::KilnMesh ||
             Name == P::MastMesh || Name == P::FireRedoubtMesh || Name == P::SpireMesh || Name == P::MillMesh ||
-            Name == P::MineMesh || Name == P::HospitalMesh;
+            Name == P::MineMesh || Name == P::HospitalMesh || Name == P::UseStreetSplines || Name == P::UseStreetSpline2 || Name == P::UseStreetSpline3 || Name == P::UseStreamSpline || Name == P::ReplaceProceduralRoads || Name == P::ReplaceProceduralWater || Name == P::StreamBridges || Name == P::HistoricalLayout || Name == P::AlignHousesToStreets || Name == P::RealisticHouseScale || Name == P::HideGroundOnLandscape || Name == P::LandscapeMode || Name == P::LandscapeOffset || Name == P::LandscapeSampleStep || Name == P::MaxSlopeDegrees || Name == P::SplineSampleStep || Name == P::StreamWidth || Name == P::StreamDepth || Name == P::StreamBankWidth || Name == P::HousePathClearance || Name == P::DeformationMode || Name == P::DeformationBlendWidth || Name == P::BuildingPadRadius || Name == P::FlattenHeightOffset || Name == P::LandscapeActor || Name == P::DistrictType1 || Name == P::DistrictType2 || Name == P::DistrictType3 || Name == P::DistrictType4 || Name == P::DistrictType5 || Name == P::DistrictType6 || Name == P::DistrictType7 || Name == P::DistrictType8 || Name == P::DistrictHouseMesh1 || Name == P::DistrictHouseMesh2 || Name == P::DistrictHouseMesh3 || Name == P::DistrictHouseMesh4 || Name == P::DistrictHouseMesh5 || Name == P::DistrictHouseMesh6 || Name == P::DistrictHouseMesh7 || Name == P::DistrictHouseMesh8 || Name == P::HouseVariantMesh1 || Name == P::HouseVariantMesh2 || Name == P::HouseVariantMesh3 || Name == P::HouseVariantMesh4 || Name == P::HouseFloorMesh || Name == P::HouseRoofMesh;
     }
 
     bool GraphHasRequiredParameters(UPCGGraph* Graph)
@@ -383,6 +479,10 @@ namespace
         if (!Graph->GetUserParametersStruct()) return true; // Do not change an unrelated graph at the project path.
         UPCGNode* LayoutNode = FindNodeBySettings(Graph, UPCGMedievalVillageSettings::StaticClass());
         if (!LayoutNode) return true;
+        for (const FName Pin : {P::StreetSplinePin, P::StreamSplinePin, P::LandscapePin})
+        {
+            if (!HasConnection(Graph->GetInputNode(), Pin, LayoutNode, Pin)) return false;
+        }
         for (const FGraphParameter& Param : GetGraphParameters())
         {
             if (!IsUpgradeParameter(Param.Name)) continue;
@@ -416,7 +516,7 @@ namespace
         Graph->Modify();
         if (!Missing.IsEmpty() && Graph->AddUserParameters(Missing) != EPropertyBagAlterationResult::Success) return false;
 
-        bool bOk = true;
+        bool bOk = ConfigureInputPins(Graph, LayoutNode);
         for (int32 Index = 0; Index < GetGraphParameters().Num(); ++Index)
         {
             const FGraphParameter& Param = GetGraphParameters()[Index];
@@ -426,6 +526,18 @@ namespace
             if (Missing.ContainsByPredicate([&Param](const FPropertyBagPropertyDesc& Entry) { return Entry.Name == Param.Name; }))
             {
                 if (Param.Name == P::LayoutJitter) bOk &= SetDefault(Graph, Param.Name, 1.0f);
+                else if (Param.Type == EPropertyBagPropertyType::Bool) bOk &= SetDefault(Graph, Param.Name, Param.Name != P::UseStreetSplines && Param.Name != P::UseStreetSpline2 && Param.Name != P::UseStreetSpline3 && Param.Name != P::UseStreamSpline && Param.Name != P::ReplaceProceduralRoads && Param.Name != P::ReplaceProceduralWater && Param.Name != P::HistoricalLayout);
+                else if (Param.Type == EPropertyBagPropertyType::Float)
+                {
+                    const float Default = Param.Name == P::LandscapeOffset ? 0.0f : Param.Name == P::LandscapeSampleStep ? 150.0f : Param.Name == P::MaxSlopeDegrees ? 18.0f : Param.Name == P::SplineSampleStep ? 250.0f : Param.Name == P::StreamWidth ? 220.0f : Param.Name == P::StreamDepth ? 100.0f : Param.Name == P::StreamBankWidth ? 60.0f : Param.Name == P::HousePathClearance ? 100.0f : Param.Name == P::DeformationBlendWidth ? 400.0f : Param.Name == P::BuildingPadRadius ? 300.0f : Param.Name == P::FlattenHeightOffset ? 0.0f : 0.0f;
+                    bOk &= SetDefault(Graph, Param.Name, Default);
+                }
+                else if (Param.Type == EPropertyBagPropertyType::Enum)
+                {
+                    if (Param.Name == P::LandscapeMode) bOk &= Graph->SetGraphParameter(Param.Name, static_cast<uint64>(EVillageLandscapeMode::None), StaticEnum<EVillageLandscapeMode>()) == EPropertyBagResult::Success;
+                    else if (Param.Name == P::DeformationMode) bOk &= Graph->SetGraphParameter(Param.Name, static_cast<uint64>(EVillageDeformationMode::None), StaticEnum<EVillageDeformationMode>()) == EPropertyBagResult::Success;
+                    else bOk &= Graph->SetGraphParameter(Param.Name, static_cast<uint64>(EVillageDistrictType::Auto), StaticEnum<EVillageDistrictType>()) == EPropertyBagResult::Success;
+                }
                 else bOk &= SetDefault(Graph, Param.Name, FSoftObjectPath{});
             }
 
@@ -523,7 +635,8 @@ namespace
 
         Graph->GetInputNode()->SetNodePosition(-900, 0);
         Graph->GetOutputNode()->SetNodePosition(1050, 0);
-        if (!Connect(Graph, LayoutNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGPinConstants::DefaultInputLabel) ||
+        if (!ConfigureInputPins(Graph, LayoutNode) ||
+            !Connect(Graph, LayoutNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGPinConstants::DefaultInputLabel) ||
             !Connect(Graph, SpawnerNode, PCGPinConstants::DefaultOutputLabel, Graph->GetOutputNode(), PCGPinConstants::DefaultOutputLabel))
         {
             return false;

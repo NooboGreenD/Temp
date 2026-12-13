@@ -45,5 +45,42 @@ enum class EVillageSettlementFormat : uint8
     CityCapitalVertical = 35 UMETA(DisplayName = "City | Valt / vertical capital"),
     TownGovernorate = 36 UMETA(DisplayName = "Town | Governorate / parade grid"),
     CityGovernorateFactory = 37 UMETA(DisplayName = "City | Governorate / factory and quarry"),
-    VillageSteppeMill = 38 UMETA(DisplayName = "Village | Steppe / mill hamlet")
+    VillageSteppeMill = 38 UMETA(DisplayName = "Village | Steppe / mill hamlet"),
+    CityWaltConcentric = 39 UMETA(DisplayName = "Large city | Valt A / concentric bastions"),
+    CityPristanFan = 40 UMETA(DisplayName = "Large city | Pristan A / canal fan")
+};
+
+/** District 0 is the first district; Auto preserves format-specific defaults. */
+UENUM(BlueprintType)
+enum class EVillageDistrictType : uint8
+{
+    Auto = 0 UMETA(DisplayName = "Auto / format default"),
+    Residential = 1 UMETA(DisplayName = "Residential"),
+    Market = 2 UMETA(DisplayName = "Market"),
+    Industrial = 3 UMETA(DisplayName = "Industrial"),
+    Noble = 4 UMETA(DisplayName = "Noble"),
+    Poor = 5 UMETA(DisplayName = "Poor"),
+    Religious = 6 UMETA(DisplayName = "Religious"),
+    Harbor = 7 UMETA(DisplayName = "Harbor"),
+    Military = 8 UMETA(DisplayName = "Military")
+};
+
+UENUM(BlueprintType)
+enum class EVillageLandscapeMode : uint8
+{
+    None = 0 UMETA(DisplayName = "None / preserve flat layout"),
+    Snap = 1 UMETA(DisplayName = "Snap / keep upright"),
+    Conform = 2 UMETA(DisplayName = "Conform / slope-aware")
+};
+
+UENUM(BlueprintType)
+enum class EVillageDeformationMode : uint8
+{
+    None = 0 UMETA(DisplayName = "None / do not edit Landscape"),
+    Roads = 1 UMETA(DisplayName = "Roads"),
+    RoadsAndStream = 2 UMETA(DisplayName = "Roads and stream"),
+    BuildingPads = 3 UMETA(DisplayName = "Building pads"),
+    RoadsPadsAndStream = 4 UMETA(DisplayName = "Roads, building pads and stream"),
+    FlattenSettlement = 5 UMETA(DisplayName = "Flatten settlement"),
+    StreamOnly = 6 UMETA(DisplayName = "Stream only")
 };

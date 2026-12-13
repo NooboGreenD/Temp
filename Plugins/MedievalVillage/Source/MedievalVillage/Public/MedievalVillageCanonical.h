@@ -13,7 +13,7 @@ namespace MedievalVillage::Layout
 
         const auto Item = [&](ERole Role, FVector3 P, FVector3 Scale, float Pitch = 0.0f, float Yaw = 0.0f, float Roll = 0.0f)
         {
-            Emit(FItem{Role, P, Scale, Pitch, Yaw, Roll, PointSeed(S.Seed, Serial++), DistrictFor(S, P)});
+            Emit(FItem{Role, P, Scale, Pitch, Yaw, Roll, PointSeed(S.Seed, Serial++), DistrictFor(S, P), -1, {}, 0, EDistrictType::Residential, false});
         };
         const auto Segment = [&](ERole Role, FVector3 A, FVector3 B, float Width, float Height, float ZOffset = 0.0f)
         {

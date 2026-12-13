@@ -4,6 +4,7 @@
 #include "MedievalVillageLayout.h"
 #include "MedievalVillageTypes.h"
 #include "Engine/StaticMesh.h"
+#include "Landscape.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/SoftObjectPtr.h"
 #include "PCGMedievalVillageSettings.generated.h"
@@ -20,13 +21,13 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (PCG_Overridable))
     EVillageSettlementFormat SettlementFormat = EVillageSettlementFormat::VillageRing;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (PCG_Overridable, ClampMin = "-1", ClampMax = "160", UIMin = "0", UIMax = "160"))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (PCG_Overridable, ClampMin = "-1", ClampMax = "2400", UIMin = "0", UIMax = "2400"))
     int32 HouseCount = -1;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (PCG_Overridable, ClampMin = "0", ClampMax = "100", UIMin = "0", UIMax = "100"))
     int32 TreeCount = 12;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (PCG_Overridable, ClampMin = "-1", ClampMax = "100000", UIMin = "1000", UIMax = "10000", Units = "cm"))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (PCG_Overridable, ClampMin = "-1", ClampMax = "100000", UIMin = "1000", UIMax = "100000", Units = "cm"))
     float VillageRadius = -1.0f;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (PCG_Overridable, ClampMin = "0", ClampMax = "8", UIMin = "0", UIMax = "8"))
@@ -249,11 +250,152 @@ public:
     UPROPERTY(EditAnywhere, Category = "Village|Default Materials")
     TSoftObjectPtr<UMaterialInterface> WindowMaterial;
 
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Environment", meta = (PCG_Overridable, Tooltip = "Enable attached street spline 1. Spline 2 and 3 have independent toggles."))
+    bool UseStreetSplines = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Environment", meta = (PCG_Overridable))
+    bool UseStreetSpline2 = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Environment", meta = (PCG_Overridable))
+    bool UseStreetSpline3 = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Environment", meta = (PCG_Overridable))
+    bool UseStreamSpline = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Environment", meta = (PCG_Overridable))
+    bool ReplaceProceduralRoads = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Environment", meta = (PCG_Overridable))
+    bool ReplaceProceduralWater = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Environment", meta = (PCG_Overridable))
+    bool StreamBridges = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (PCG_Overridable))
+    bool HistoricalLayout = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (PCG_Overridable))
+    bool AlignHousesToStreets = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (PCG_Overridable, Tooltip = "Minimum house scale 1; 400 x 350 cm footprint. Disable for legacy miniature scaling."))
+    bool RealisticHouseScale = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Environment", meta = (PCG_Overridable))
+    bool HideGroundOnLandscape = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (PCG_Overridable))
+    EVillageLandscapeMode LandscapeMode = EVillageLandscapeMode::None;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (PCG_Overridable, ClampMin = "-10000", ClampMax = "10000", Units = "cm"))
+    float LandscapeOffset = 0.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (PCG_Overridable, ClampMin = "25", ClampMax = "2000", Units = "cm"))
+    float LandscapeSampleStep = 150.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (PCG_Overridable, ClampMin = "0", ClampMax = "60"))
+    float MaxSlopeDegrees = 18.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Environment", meta = (PCG_Overridable, ClampMin = "25", ClampMax = "2000", Units = "cm"))
+    float SplineSampleStep = 250.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Environment", meta = (PCG_Overridable, ClampMin = "50", ClampMax = "1500", Units = "cm"))
+    float StreamWidth = 220.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (PCG_Overridable, ClampMin = "0", ClampMax = "1000", Units = "cm"))
+    float StreamDepth = 100.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Environment", meta = (PCG_Overridable, ClampMin = "20", ClampMax = "300", Units = "cm"))
+    float StreamBankWidth = 60.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Environment", meta = (PCG_Overridable, ClampMin = "0", ClampMax = "1000", Units = "cm"))
+    float HousePathClearance = 100.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (PCG_Overridable))
+    EVillageDeformationMode DeformationMode = EVillageDeformationMode::None;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (PCG_Overridable, ClampMin = "0", ClampMax = "3000", Units = "cm"))
+    float DeformationBlendWidth = 400.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (PCG_Overridable, ClampMin = "0", ClampMax = "1500", Units = "cm"))
+    float BuildingPadRadius = 300.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (PCG_Overridable, ClampMin = "-5000", ClampMax = "5000", Units = "cm"))
+    float FlattenHeightOffset = 0.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (PCG_Overridable, Tooltip = "Optional explicit Landscape; when empty the Landscape input or a Landscape beneath the village is used."))
+    TSoftObjectPtr<ALandscape> LandscapeActor;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Districts", meta = (PCG_Overridable, DisplayName = "District 1 type"))
+    EVillageDistrictType DistrictType1 = EVillageDistrictType::Auto;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Districts", meta = (PCG_Overridable, DisplayName = "District 2 type"))
+    EVillageDistrictType DistrictType2 = EVillageDistrictType::Auto;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Districts", meta = (PCG_Overridable, DisplayName = "District 3 type"))
+    EVillageDistrictType DistrictType3 = EVillageDistrictType::Auto;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Districts", meta = (PCG_Overridable, DisplayName = "District 4 type"))
+    EVillageDistrictType DistrictType4 = EVillageDistrictType::Auto;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Districts", meta = (PCG_Overridable, DisplayName = "District 5 type"))
+    EVillageDistrictType DistrictType5 = EVillageDistrictType::Auto;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Districts", meta = (PCG_Overridable, DisplayName = "District 6 type"))
+    EVillageDistrictType DistrictType6 = EVillageDistrictType::Auto;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Districts", meta = (PCG_Overridable, DisplayName = "District 7 type"))
+    EVillageDistrictType DistrictType7 = EVillageDistrictType::Auto;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Districts", meta = (PCG_Overridable, DisplayName = "District 8 type"))
+    EVillageDistrictType DistrictType8 = EVillageDistrictType::Auto;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|District Meshes", meta = (PCG_Overridable, DisplayName = "District 1 house (whole)"))
+    TSoftObjectPtr<UStaticMesh> DistrictHouseMesh1;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|District Meshes", meta = (PCG_Overridable, DisplayName = "District 2 house (whole)"))
+    TSoftObjectPtr<UStaticMesh> DistrictHouseMesh2;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|District Meshes", meta = (PCG_Overridable, DisplayName = "District 3 house (whole)"))
+    TSoftObjectPtr<UStaticMesh> DistrictHouseMesh3;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|District Meshes", meta = (PCG_Overridable, DisplayName = "District 4 house (whole)"))
+    TSoftObjectPtr<UStaticMesh> DistrictHouseMesh4;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|District Meshes", meta = (PCG_Overridable, DisplayName = "District 5 house (whole)"))
+    TSoftObjectPtr<UStaticMesh> DistrictHouseMesh5;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|District Meshes", meta = (PCG_Overridable, DisplayName = "District 6 house (whole)"))
+    TSoftObjectPtr<UStaticMesh> DistrictHouseMesh6;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|District Meshes", meta = (PCG_Overridable, DisplayName = "District 7 house (whole)"))
+    TSoftObjectPtr<UStaticMesh> DistrictHouseMesh7;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|District Meshes", meta = (PCG_Overridable, DisplayName = "District 8 house (whole)"))
+    TSoftObjectPtr<UStaticMesh> DistrictHouseMesh8;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|District Meshes", meta = (PCG_Overridable, DisplayName = "House variant 1 (whole)"))
+    TSoftObjectPtr<UStaticMesh> HouseVariantMesh1;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|District Meshes", meta = (PCG_Overridable, DisplayName = "House variant 2 (whole)"))
+    TSoftObjectPtr<UStaticMesh> HouseVariantMesh2;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|District Meshes", meta = (PCG_Overridable, DisplayName = "House variant 3 (whole)"))
+    TSoftObjectPtr<UStaticMesh> HouseVariantMesh3;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|District Meshes", meta = (PCG_Overridable, DisplayName = "House variant 4 (whole)"))
+    TSoftObjectPtr<UStaticMesh> HouseVariantMesh4;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|District Meshes", meta = (PCG_Overridable))
+    TSoftObjectPtr<UStaticMesh> HouseFloorMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|District Meshes", meta = (PCG_Overridable))
+    TSoftObjectPtr<UStaticMesh> HouseRoofMesh;
+
     virtual bool UseSeed() const override { return true; }
     virtual bool CanCullTaskIfUnwired() const override { return false; }
 
 protected:
-    virtual TArray<FPCGPinProperties> InputPinProperties() const override { return {}; }
+    virtual TArray<FPCGPinProperties> InputPinProperties() const override;
     virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
     virtual FPCGElementPtr CreateElement() const override;
 

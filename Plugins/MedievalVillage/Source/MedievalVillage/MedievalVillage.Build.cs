@@ -8,12 +8,17 @@ public class MedievalVillage : ModuleRules
 
         PublicDependencyModuleNames.AddRange(new[]
         {
-            "Core", "CoreUObject", "Engine", "PCG"
+            "Core", "CoreUObject", "Engine", "PCG", "Landscape"
         });
 
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "StructUtils"
         });
+
+        if (Target.bBuildEditor)
+        {
+            PrivateDependencyModuleNames.Add("UnrealEd");
+        }
     }
 }
