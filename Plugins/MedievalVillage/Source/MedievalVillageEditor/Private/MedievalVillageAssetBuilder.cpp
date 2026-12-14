@@ -113,6 +113,12 @@ namespace
             {P::IncludeInteriors, EPropertyBagPropertyType::Bool},
             {P::IncludeStreetDetails, EPropertyBagPropertyType::Bool},
             {P::ArchitectureStyle, EPropertyBagPropertyType::Enum, StaticEnum<EVillageArchitectureStyle>()},
+            {P::SettlementDensity, EPropertyBagPropertyType::Float},
+            {P::DetailDensity, EPropertyBagPropertyType::Float},
+            {P::IncludeCourtyards, EPropertyBagPropertyType::Bool},
+            {P::IncludeStreetFurniture, EPropertyBagPropertyType::Bool},
+            {P::IncludeInteriorClutter, EPropertyBagPropertyType::Bool},
+            {P::IncludeRoofDetails, EPropertyBagPropertyType::Bool},
             {P::IncludeCityWalls, EPropertyBagPropertyType::Bool},
             {P::IncludeCityLandmarks, EPropertyBagPropertyType::Bool},
             {P::IncludeWater, EPropertyBagPropertyType::Bool},
@@ -361,6 +367,8 @@ namespace
         bOk &= SetDefault(Graph, P::CityFloors, int32(3));
         bOk &= SetDefault(Graph, P::StreetWidth, 180.0f);
         bOk &= SetDefault(Graph, P::LayoutJitter, 1.0f);
+        bOk &= SetDefault(Graph, P::SettlementDensity, 1.0f);
+        bOk &= SetDefault(Graph, P::DetailDensity, 1.0f);
         bOk &= SetDefault(Graph, P::ArchitectureStyle, static_cast<uint64>(EVillageArchitectureStyle::Auto), StaticEnum<EVillageArchitectureStyle>());
         bOk &= SetDefault(Graph, P::HouseScale, 1.0f);
         bOk &= SetDefault(Graph, P::TreeScale, 1.0f);
@@ -482,7 +490,7 @@ namespace
 
     bool IsUpgradeParameter(const FName Name)
     {
-        return Name == P::IncludeInteriors || Name == P::IncludeStreetDetails || Name == P::ArchitectureStyle || Name == P::LayoutJitter || Name == P::StationMesh || Name == P::CraneMesh || Name == P::KilnMesh ||
+        return Name == P::SettlementDensity || Name == P::DetailDensity || Name == P::IncludeCourtyards || Name == P::IncludeStreetFurniture || Name == P::IncludeInteriorClutter || Name == P::IncludeRoofDetails || Name == P::IncludeInteriors || Name == P::IncludeStreetDetails || Name == P::ArchitectureStyle || Name == P::LayoutJitter || Name == P::StationMesh || Name == P::CraneMesh || Name == P::KilnMesh ||
             Name == P::MastMesh || Name == P::FireRedoubtMesh || Name == P::SpireMesh || Name == P::MillMesh ||
             Name == P::MineMesh || Name == P::HospitalMesh || Name == P::UseStreetSplines || Name == P::UseStreetSpline2 || Name == P::UseStreetSpline3 || Name == P::UseStreamSpline || Name == P::ReplaceProceduralRoads || Name == P::ReplaceProceduralWater || Name == P::StreamBridges || Name == P::HistoricalLayout || Name == P::AlignHousesToStreets || Name == P::RealisticHouseScale || Name == P::HideGroundOnLandscape || Name == P::LandscapeMode || Name == P::LandscapeOffset || Name == P::LandscapeSampleStep || Name == P::MaxSlopeDegrees || Name == P::SplineSampleStep || Name == P::StreamWidth || Name == P::StreamDepth || Name == P::StreamBankWidth || Name == P::HousePathClearance || Name == P::DeformationMode || Name == P::DeformationBlendWidth || Name == P::BuildingPadRadius || Name == P::FlattenHeightOffset || Name == P::LandscapeActor || Name == P::DistrictType1 || Name == P::DistrictType2 || Name == P::DistrictType3 || Name == P::DistrictType4 || Name == P::DistrictType5 || Name == P::DistrictType6 || Name == P::DistrictType7 || Name == P::DistrictType8 || Name == P::DistrictHouseMesh1 || Name == P::DistrictHouseMesh2 || Name == P::DistrictHouseMesh3 || Name == P::DistrictHouseMesh4 || Name == P::DistrictHouseMesh5 || Name == P::DistrictHouseMesh6 || Name == P::DistrictHouseMesh7 || Name == P::DistrictHouseMesh8 || Name == P::HouseVariantMesh1 || Name == P::HouseVariantMesh2 || Name == P::HouseVariantMesh3 || Name == P::HouseVariantMesh4 || Name == P::HouseFloorMesh || Name == P::HouseRoofMesh;
     }
@@ -539,7 +547,7 @@ namespace
             if (!Desc || !Desc->ID.IsValid()) { bOk = false; continue; }
             if (Missing.ContainsByPredicate([&Param](const FPropertyBagPropertyDesc& Entry) { return Entry.Name == Param.Name; }))
             {
-                if (Param.Name == P::LayoutJitter) bOk &= SetDefault(Graph, Param.Name, 1.0f);
+                if (Param.Name == P::LayoutJitter || Param.Name == P::SettlementDensity || Param.Name == P::DetailDensity) bOk &= SetDefault(Graph, Param.Name, 1.0f);
                 else if (Param.Type == EPropertyBagPropertyType::Bool) bOk &= SetDefault(Graph, Param.Name, Param.Name != P::UseStreetSplines && Param.Name != P::UseStreetSpline2 && Param.Name != P::UseStreetSpline3 && Param.Name != P::UseStreamSpline && Param.Name != P::ReplaceProceduralRoads && Param.Name != P::ReplaceProceduralWater && Param.Name != P::HistoricalLayout);
                 else if (Param.Type == EPropertyBagPropertyType::Float)
                 {

@@ -71,6 +71,13 @@ namespace
         Out.bDetails = Actor.bIncludeDetails;
         Out.bInteriors = Actor.bIncludeInteriors;
         Out.bStreetDetails = Actor.bIncludeStreetDetails;
+        Out.SettlementDensity = Actor.SettlementDensity;
+        Out.DetailDensity = Actor.DetailDensity;
+        Out.bCourtyards = Actor.bIncludeCourtyards;
+        Out.bStreetFurniture = Actor.bIncludeStreetFurniture;
+        Out.bInteriorClutter = Actor.bIncludeInteriorClutter;
+        Out.bRoofDetails = Actor.bIncludeRoofDetails;
+        Out.bRoofMeshCustom = !Actor.RoofMesh.IsNull();
         Out.ArchitectureStyle = static_cast<MedievalVillage::Layout::EArchitectureStyle>(static_cast<uint8>(Actor.ArchitectureStyle));
         Out.bWallMeshCustom = !Actor.WallMesh.IsNull();
         Out.bHouseWhole = !Actor.HouseMesh.IsNull();
@@ -428,6 +435,12 @@ bool AMedievalVillageActor::ConfigurePCG()
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::IncludeInteriors, bIncludeInteriors);
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::IncludeStreetDetails, bIncludeStreetDetails);
     SetEnvironmentEnum(Instance, MedievalVillage::Parameters::ArchitectureStyle, ArchitectureStyle);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::SettlementDensity, Safe.SettlementDensity);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::DetailDensity, Safe.DetailDensity);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::IncludeCourtyards, bIncludeCourtyards);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::IncludeStreetFurniture, bIncludeStreetFurniture);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::IncludeInteriorClutter, bIncludeInteriorClutter);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::IncludeRoofDetails, bIncludeRoofDetails);
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::UseDefaultMaterials, bUseDefaultMaterials);
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::HouseMesh, HouseMesh.ToSoftObjectPath());
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::WallMesh, WallMesh.ToSoftObjectPath());

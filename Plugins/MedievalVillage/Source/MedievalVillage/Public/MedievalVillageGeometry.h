@@ -25,7 +25,9 @@ namespace MedievalVillage::Geometry
         FacadeGothicGround, FacadeGothicUpper, FacadeSteampunkGround, FacadeSteampunkUpper,
         RoofTile, RoofSlate, Gable, Window, Door, Foundation, Floor, Ceiling, Stair, Partition,
         Table, Chair, Bed, Hearth, Chimney, Sign, Awning, Balcony, Lantern, Bench, Banner, Paving, Plaza,
-        Market, Crate, Barrel, Gate, TowerWall, TowerWhole, TowerRoof, Chapel, Civic, Industrial, Count
+        Market, Crate, Barrel, Gate, TowerWall, TowerWhole, TowerRoof, Chapel, Civic, Industrial,
+        Shed, FencePanel, Planter, Garden, WoodPile, Cart, MarketGoods, Fountain, Bollard, NoticeBoard,
+        HayBale, Sack, Shelf, Rug, Pottery, RoofDormer, RoofVent, WallTorch, Curb, Count
     };
 
     // The first material slot is the dominant material. The PCG node can override it without
@@ -49,7 +51,16 @@ namespace MedievalVillage::Geometry
             case EMesh::Bench: case EMesh::Crate: case EMesh::Barrel: return EMaterial::Wood;
             case EMesh::Bed: case EMesh::Sign: case EMesh::Awning: case EMesh::Banner: case EMesh::Market: return EMaterial::Fabric;
             case EMesh::Balcony: case EMesh::Industrial: return EMaterial::Metal;
-            case EMesh::Paving: case EMesh::Plaza: return EMaterial::Road;
+            case EMesh::Paving: case EMesh::Plaza: case EMesh::Curb: return EMaterial::Road;
+            case EMesh::Shed: case EMesh::FencePanel: case EMesh::WoodPile: case EMesh::Cart: case EMesh::NoticeBoard:
+            case EMesh::Shelf: case EMesh::RoofDormer: case EMesh::Planter: return EMaterial::Wood;
+            case EMesh::RoofVent: return EMaterial::Metal;
+            case EMesh::Garden: return EMaterial::Leaves;
+            case EMesh::MarketGoods: case EMesh::Sack: case EMesh::Rug: return EMaterial::Fabric;
+            case EMesh::Fountain: case EMesh::Bollard: return EMaterial::Stone;
+            case EMesh::HayBale: return EMaterial::Roof;
+            case EMesh::Pottery: return EMaterial::Plaster;
+            case EMesh::WallTorch: return EMaterial::WarmGlass;
             default: return EMaterial::Stone;
         }
     }
@@ -107,7 +118,14 @@ namespace MedievalVillage::Geometry
             case EMesh::Plaza: return "Plaza"; case EMesh::Market: return "Market"; case EMesh::Crate: return "Crate";
             case EMesh::Barrel: return "Barrel"; case EMesh::Gate: return "Gate"; case EMesh::TowerWall: return "TowerWall";
             case EMesh::TowerWhole: return "TowerWhole"; case EMesh::TowerRoof: return "TowerRoof"; case EMesh::Chapel: return "Chapel";
-            case EMesh::Civic: return "Civic"; case EMesh::Industrial: return "Industrial"; default: return "Unknown";
+            case EMesh::Civic: return "Civic"; case EMesh::Industrial: return "Industrial";
+            case EMesh::Shed: return "Shed"; case EMesh::FencePanel: return "FencePanel"; case EMesh::Planter: return "Planter";
+            case EMesh::Garden: return "Garden"; case EMesh::WoodPile: return "WoodPile"; case EMesh::Cart: return "Cart";
+            case EMesh::MarketGoods: return "MarketGoods"; case EMesh::Fountain: return "Fountain"; case EMesh::Bollard: return "Bollard";
+            case EMesh::NoticeBoard: return "NoticeBoard"; case EMesh::HayBale: return "HayBale"; case EMesh::Sack: return "Sack";
+            case EMesh::Shelf: return "Shelf"; case EMesh::Rug: return "Rug"; case EMesh::Pottery: return "Pottery";
+            case EMesh::RoofDormer: return "RoofDormer"; case EMesh::RoofVent: return "RoofVent"; case EMesh::WallTorch: return "WallTorch";
+            case EMesh::Curb: return "Curb"; default: return "Unknown";
         }
     }
 
@@ -172,6 +190,27 @@ namespace MedievalVillage::Geometry
             for (int I = 0; I < Sides; ++I) { const float A = 6.28318530718f * static_cast<float>(I)/static_cast<float>(Sides); Ring.push_back(Point(X+std::cos(A)*Radius,Y+std::sin(A)*Radius,Z)); }
             for (int I = 0; I < Sides; ++I) { const int N = (I+1)%Sides; if (bUp) Face({Center,Ring[I],Ring[N]},Material); else Face({Center,Ring[N],Ring[I]},Material); }
         }
+        void Ring(float X, float Y, float Z0, float Z1, float Outer, float Inner, EMaterial Material, int Sides = 12)
+        {
+            for (int I = 0; I < Sides; ++I)
+            {
+                const float A = 6.28318530718f * static_cast<float>(I) / static_cast<float>(Sides);
+                const float C = 6.28318530718f * static_cast<float>(I+1) / static_cast<float>(Sides);
+                const FPoint P0{X+std::cos(A)*Outer,Y+std::sin(A)*Outer,Z0}, P1{X+std::cos(C)*Outer,Y+std::sin(C)*Outer,Z0};
+                const FPoint Q0{X+std::cos(A)*Inner,Y+std::sin(A)*Inner,Z0}, Q1{X+std::cos(C)*Inner,Y+std::sin(C)*Inner,Z0};
+                Quad(P0,P1,{P1.X,P1.Y,Z1},{P0.X,P0.Y,Z1},Material,true);
+                Quad(Q1,Q0,{Q0.X,Q0.Y,Z1},{Q1.X,Q1.Y,Z1},Material,true);
+                Quad({P0.X,P0.Y,Z1},{P1.X,P1.Y,Z1},{Q1.X,Q1.Y,Z1},{Q0.X,Q0.Y,Z1},Material);
+                Quad(Q0,Q1,P1,P0,Material);
+            }
+        }
+        void DiscY(float X, float Y, float Z, float Radius, EMaterial Material, int Sides = 12, bool bPositive = true)
+        {
+            const int Center = Point(X,Y,Z);
+            std::vector<int> V;
+            for (int I = 0; I < Sides; ++I) { const float A = 6.28318530718f*static_cast<float>(I)/static_cast<float>(Sides); V.push_back(Point(X+std::cos(A)*Radius,Y,Z+std::sin(A)*Radius)); }
+            for (int I = 0; I < Sides; ++I) { const int N = (I+1)%Sides; if (bPositive) Face({Center,V[N],V[I]},Material); else Face({Center,V[I],V[N]},Material); }
+        }
         void ExtrudeX(const std::vector<FPoint>& Polygon, float X0, float X1, EMaterial Material)
         {
             if (Polygon.size() < 3) return;
@@ -195,6 +234,12 @@ namespace MedievalVillage::Geometry
             for (const FPoint& V : P) { A.push_back(Point(V.X,Y0,V.Z)); B.push_back(Point(V.X,Y1,V.Z)); }
             for (std::size_t I = 1; I + 1 < P.size(); ++I) { Face({A[0],A[I],A[I+1]}, Material); Face({B[0],B[I+1],B[I]}, Material); }
             for (std::size_t I = 0; I < P.size(); ++I) { const std::size_t N = (I+1)%P.size(); Face({A[I],B[I],B[N],A[N]}, Material); }
+        }
+        void CylinderY(float X, float Y0, float Y1, float Z, float Radius, EMaterial Material, int Sides = 12)
+        {
+            std::vector<FPoint> P;
+            for (int I = 0; I < Sides; ++I) { const float A = 6.28318530718f*static_cast<float>(I)/static_cast<float>(Sides); P.push_back({X+std::cos(A)*Radius,0,Z+std::sin(A)*Radius}); }
+            ExtrudeY(P,Y0,Y1,Material);
         }
     };
 
@@ -659,6 +704,166 @@ namespace MedievalVillage::Geometry
         B.Box(-50,-50,42,50,50,50,EMaterial::Slate); Gear(B,53,0,39,8);
     }
 
+    inline void Shed(FBuilder& B)
+    {
+        B.Box(-50,-50,-50,-44,50,45,EMaterial::Wood); B.Box(-50,-50,-50,50,-44,45,EMaterial::Wood); B.Box(-50,44,-50,50,50,45,EMaterial::Wood);
+        WallPanel(B,44,50,-50,50,-50,45,{{-20,20,-50,28}},EMaterial::Wood);
+        B.Box(-50,-50,-50,50,50,-43,EMaterial::Stone);
+        B.Box(50,-25,-50,56,-19,32,EMaterial::Wood); B.Box(50,19,-50,56,25,32,EMaterial::Wood); B.Box(50,-25,28,56,25,34,EMaterial::Wood);
+        B.Box(-30,50,-5,0,53,20,EMaterial::Wood); B.Box(-27,53,0,-3,55,17,EMaterial::WarmGlass);
+        B.ExtrudeX({{0,-50,42},{0,50,42},{0,0,72}},-50,-44,EMaterial::Wood); B.ExtrudeX({{0,-50,42},{0,50,42},{0,0,72}},44,50,EMaterial::Wood);
+        B.ExtrudeX({{0,-55,42},{0,0,72},{0,0,78},{0,-55,48}},-55,55,EMaterial::Roof);
+        B.ExtrudeX({{0,0,72},{0,55,42},{0,55,48},{0,0,78}},-55,55,EMaterial::Roof);
+        B.Box(-55,-5,72,55,5,80,EMaterial::Wood);
+    }
+
+    inline void FencePanel(FBuilder& B)
+    {
+        for (int X = -46; X <= 46; X += 92) B.Box(static_cast<float>(X)-4,-6,-50,static_cast<float>(X)+4,6,50,EMaterial::Wood);
+        for (int X = -35; X <= 35; X += 14) B.Box(static_cast<float>(X)-3,-3,-47,static_cast<float>(X)+3,3,38,EMaterial::Wood);
+        B.Box(-48,-4,-27,48,4,-19,EMaterial::Wood); B.Box(-48,-4,18,48,4,26,EMaterial::Wood);
+        B.Box(-48,-7,-50,48,7,-43,EMaterial::Stone);
+    }
+
+    inline void Planter(FBuilder& B)
+    {
+        B.Box(-50,-45,-50,50,45,-38,EMaterial::Wood); B.Box(-50,-45,-38,-42,45,20,EMaterial::Wood); B.Box(42,-45,-38,50,45,20,EMaterial::Wood);
+        B.Box(-42,-45,-38,42,-37,20,EMaterial::Wood); B.Box(-42,37,-38,42,45,20,EMaterial::Wood); B.Box(-42,-37,-38,42,37,-23,EMaterial::Ground);
+        for (int X = -30; X <= 30; X += 30) { B.Cylinder(static_cast<float>(X),0,-23,8,8,EMaterial::Leaves,8,3); B.Cylinder(static_cast<float>(X),0,8,18,13,EMaterial::Leaves,8,0); B.Cylinder(static_cast<float>(X),0,18,26,6,EMaterial::Fabric,8,0); }
+    }
+
+    inline void Garden(FBuilder& B)
+    {
+        B.Box(-50,-50,-50,50,50,-38,EMaterial::Wood); B.Box(-50,-50,-38,-44,50,-20,EMaterial::Wood); B.Box(44,-50,-38,50,50,-20,EMaterial::Wood);
+        B.Box(-44,-50,-38,44,-44,-20,EMaterial::Wood); B.Box(-44,44,-38,44,50,-20,EMaterial::Wood); B.Box(-44,-44,-38,44,44,-25,EMaterial::Ground);
+        for (int Y = -30; Y <= 30; Y += 30) for (int X = -30; X <= 30; X += 20)
+        {
+            B.Cylinder(static_cast<float>(X),static_cast<float>(Y),-25,0,5,EMaterial::Leaves,6,2);
+            B.Cylinder(static_cast<float>(X),static_cast<float>(Y),0,12,10,EMaterial::Leaves,6,0);
+            if ((X+Y)%40 == 0) B.Cylinder(static_cast<float>(X),static_cast<float>(Y),12,18,5,EMaterial::Fabric,6,0);
+        }
+    }
+
+    inline void WoodPile(FBuilder& B)
+    {
+        B.Box(-48,-50,-50,48,50,-42,EMaterial::Wood);
+        for (int Row = 0; Row < 3; ++Row) for (int X = 0; X < 3-Row%2; ++X)
+        {
+            const float PX = -30.0f+static_cast<float>(X)*30.0f+(Row%2 ? 15.0f : 0.0f), Z = -28.0f+static_cast<float>(Row)*24.0f;
+            B.CylinderY(PX,-42,42,Z,13,EMaterial::Wood,10); B.DiscY(PX,43,Z,10,EMaterial::Roof,10,true); B.DiscY(PX,-43,Z,10,EMaterial::Roof,10,false);
+        }
+        B.Box(-44,-48,-42,-38,48,18,EMaterial::Metal); B.Box(38,-48,-42,44,48,18,EMaterial::Metal);
+    }
+
+    inline void Cart(FBuilder& B)
+    {
+        B.Box(-42,-42,-25,42,42,-10,EMaterial::Wood); B.Box(-42,-42,-10,42,-35,15,EMaterial::Wood); B.Box(-42,35,-10,42,42,15,EMaterial::Wood);
+        B.Box(-42,-35,-10,-35,35,15,EMaterial::Wood); B.Box(35,-35,-10,42,35,15,EMaterial::Wood);
+        for (int Y = -52; Y <= 52; Y += 104)
+        {
+            B.CylinderY(-15,static_cast<float>(Y)-5,static_cast<float>(Y)+5,-25,25,EMaterial::Wood,12);
+            B.DiscY(-15,static_cast<float>(Y)+(Y<0?-6:6),-25,18,EMaterial::Metal,12,Y>0);
+            B.DiscY(-15,static_cast<float>(Y)+(Y<0?-7:7),-25,6,EMaterial::Wood,10,Y>0);
+            B.Box(35,static_cast<float>(Y)*0.4f-3,-15,95,static_cast<float>(Y)*0.4f+3,-8,EMaterial::Wood);
+        }
+        B.CylinderY(-15,-55,55,-25,5,EMaterial::Metal,8);
+        B.Box(-25,-20,-10,5,20,8,EMaterial::Roof);
+    }
+
+    inline void MarketGoods(FBuilder& B)
+    {
+        B.Box(-48,-38,-50,-8,8,-15,EMaterial::Wood); B.Box(-46,-36,-15,-10,6,-8,EMaterial::Roof);
+        B.Box(8,-35,-50,45,8,-18,EMaterial::Wood); B.Box(11,-32,-18,42,5,-10,EMaterial::Leaves);
+        B.Cylinder(-20,25,-50,0,20,EMaterial::Fabric,10,14); B.Cylinder(-20,25,0,8,14,EMaterial::Fabric,10,6); B.Box(-24,21,8,-16,29,12,EMaterial::Wood);
+        B.Cylinder(22,25,-50,-10,18,EMaterial::Fabric,10,12); B.Cylinder(22,25,-10,-2,12,EMaterial::Fabric,10,5);
+        B.Cylinder(0,0,-8,5,11,EMaterial::Plaster,10); B.Cylinder(0,0,5,12,15,EMaterial::Leaves,8,0);
+    }
+
+    inline void Fountain(FBuilder& B)
+    {
+        B.Cylinder(0,0,-50,-35,50,EMaterial::Stone,16); B.Ring(0,0,-35,-18,50,39,EMaterial::Stone,16); B.Disc(0,0,-20,39,EMaterial::Water,16);
+        B.Cylinder(0,0,-20,22,11,EMaterial::Stone,12); B.Ring(0,0,22,32,28,19,EMaterial::Stone,12); B.Disc(0,0,30,19,EMaterial::Water,12);
+        B.Cylinder(0,0,32,48,6,EMaterial::Stone,8); B.Cylinder(0,0,48,53,12,EMaterial::Water,8,0);
+        for (int X = -18; X <= 18; X += 36) B.Box(static_cast<float>(X)-2,-2,12,static_cast<float>(X)+2,2,32,EMaterial::Water);
+    }
+
+    inline void Bollard(FBuilder& B)
+    {
+        B.Box(-35,-35,-50,35,35,-38,EMaterial::Stone); B.Cylinder(0,0,-38,35,18,EMaterial::Stone,8); B.Cylinder(0,0,30,42,23,EMaterial::Metal,8); B.Cylinder(0,0,42,50,19,EMaterial::Stone,8,0);
+    }
+
+    inline void NoticeBoard(FBuilder& B)
+    {
+        B.Box(-45,-8,-50,-36,8,50,EMaterial::Wood); B.Box(36,-8,-50,45,8,50,EMaterial::Wood); B.Box(-50,-10,32,50,10,42,EMaterial::Wood); B.Box(-50,-10,-35,50,10,-25,EMaterial::Wood);
+        B.Box(-42,-7,-25,42,7,32,EMaterial::Wood); B.Box(-35,7,-18,35,10,25,EMaterial::Plaster); B.Box(-30,10,-13,-3,12,18,EMaterial::Fabric); B.Box(4,10,-13,30,12,18,EMaterial::Plaster);
+        B.Box(-3,10,19,3,13,25,EMaterial::Brass);
+    }
+
+    inline void HayBale(FBuilder& B)
+    {
+        B.Box(-50,-35,-50,50,35,35,EMaterial::Roof); B.Box(-44,-40,-45,44,40,30,EMaterial::Roof);
+        for (int X = -28; X <= 28; X += 56) B.Box(static_cast<float>(X)-3,-42,-48,static_cast<float>(X)+3,42,34,EMaterial::Wood);
+        for (int Z = -35; Z <= 25; Z += 15) B.Box(-49,-37,static_cast<float>(Z),49,37,static_cast<float>(Z)+2,EMaterial::Plaster);
+    }
+
+    inline void Sack(FBuilder& B)
+    {
+        B.Cylinder(0,0,-50,25,38,EMaterial::Fabric,12,25); B.Cylinder(0,0,25,35,25,EMaterial::Fabric,12,8); B.Cylinder(0,0,35,43,8,EMaterial::Wood,8); B.Cylinder(0,0,43,50,17,EMaterial::Fabric,8,7);
+    }
+
+    inline void Shelf(FBuilder& B)
+    {
+        B.Box(-35,-50,-50,-28,50,50,EMaterial::Wood); B.Box(-28,-50,-50,30,-43,50,EMaterial::Wood); B.Box(-28,43,-50,30,50,50,EMaterial::Wood);
+        for (int Z = -42; Z <= 38; Z += 40) B.Box(-28,-43,static_cast<float>(Z)-3,35,43,static_cast<float>(Z)+3,EMaterial::Wood);
+        for (int Y = -28; Y <= 28; Y += 28) { B.Box(0,static_cast<float>(Y)-8,-37,23,static_cast<float>(Y)+8,-14,EMaterial::Plaster); B.Cylinder(8,static_cast<float>(Y),3,23,8,EMaterial::Fabric,8,6); }
+        B.Box(-18,-33,3,-7,-6,30,EMaterial::Roof); B.Box(-18,3,3,-7,30,30,EMaterial::Fabric); B.Box(-10,-28,43,15,28,48,EMaterial::Brass);
+    }
+
+    inline void Rug(FBuilder& B)
+    {
+        B.Box(-50,-50,-50,50,50,-42,EMaterial::Fabric); B.Box(-44,-44,-42,44,44,-39,EMaterial::Roof);
+        for (int Y = -35; Y <= 35; Y += 14) B.Box(-38,static_cast<float>(Y)-2,-39,38,static_cast<float>(Y)+2,-37,EMaterial::Plaster);
+        B.Box(-8,-25,-37,8,25,-34,EMaterial::Brass);
+    }
+
+    inline void Pottery(FBuilder& B)
+    {
+        const float X[] = {-24,18,6}, Y[] = {-15,-16,25}, R[] = {19,16,12}, Z[] = {16,4,-8};
+        for (int I = 0; I < 3; ++I)
+        {
+            B.Cylinder(X[I],Y[I],-50,-35,R[I],EMaterial::Plaster,10); B.Ring(X[I],Y[I],-35,Z[I],R[I],R[I]-5,EMaterial::Plaster,10);
+            B.Ring(X[I],Y[I],Z[I]-2,Z[I]+4,R[I]+3,R[I]-4,EMaterial::Roof,10);
+        }
+        B.Disc(18,-16,-32,11,EMaterial::Wood,10);
+    }
+
+    inline void RoofDormer(FBuilder& B)
+    {
+        B.Box(-42,-42,-50,-35,42,18,EMaterial::Wood); B.Box(-42,-42,-50,42,-35,18,EMaterial::Wood); B.Box(-42,35,-50,42,42,18,EMaterial::Wood);
+        WallPanel(B,35,42,-42,42,-50,18,{{-22,22,-20,12}},EMaterial::Plaster);
+        B.Box(43,-22,-20,48,22,12,EMaterial::Wood); B.Box(48,-18,-16,51,18,8,EMaterial::WarmGlass); B.Box(51,-2,-16,53,2,8,EMaterial::Brass);
+        B.ExtrudeX({{0,-42,18},{0,42,18},{0,0,48}},-42,-35,EMaterial::Wood); B.ExtrudeX({{0,-42,18},{0,42,18},{0,0,48}},35,42,EMaterial::Wood);
+        B.ExtrudeX({{0,-50,15},{0,0,52},{0,0,58},{0,-50,21}},-50,50,EMaterial::Slate); B.ExtrudeX({{0,0,52},{0,50,15},{0,50,21},{0,0,58}},-50,50,EMaterial::Slate);
+    }
+
+    inline void RoofVent(FBuilder& B)
+    {
+        B.Box(-35,-35,-50,35,35,18,EMaterial::Metal); B.Box(-28,-28,-43,28,28,12,EMaterial::Stone);
+        for (int Z = -28; Z <= 8; Z += 12) B.Box(28,-28,static_cast<float>(Z)-3,42,28,static_cast<float>(Z)+3,EMaterial::Brass);
+        B.Box(-42,-42,18,42,42,28,EMaterial::Slate); B.Cylinder(0,0,28,50,40,EMaterial::Slate,8,0);
+    }
+
+    inline void WallTorch(FBuilder& B)
+    {
+        B.Box(-50,-10,-35,-38,10,35,EMaterial::Metal); B.Box(-38,-6,-10,25,6,0,EMaterial::Metal); B.Cylinder(25,0,-3,12,7,EMaterial::Wood,8); B.Cylinder(25,0,12,35,12,EMaterial::WarmGlass,8,0); B.Ring(25,0,4,18,16,12,EMaterial::Metal,8);
+    }
+
+    inline void Curb(FBuilder& B)
+    {
+        B.Box(-50,-50,-50,50,50,-30,EMaterial::Road); B.Box(-50,28,-30,50,50,12,EMaterial::Stone);
+        for (int X = -42; X <= 42; X += 28) B.Box(static_cast<float>(X)-1,-48,-30,static_cast<float>(X)+1,28,-24,EMaterial::Stone);
+    }
+
     inline FMesh Build(EMesh Mesh);
 
     struct FBounds { FPoint Min, Max; };
@@ -699,7 +904,14 @@ namespace MedievalVillage::Geometry
             case EMesh::Lantern: Lantern(B); break; case EMesh::Bench: Bench(B); break; case EMesh::Banner: Banner(B); break; case EMesh::Paving: Paving(B); break; case EMesh::Plaza: Plaza(B); break;
             case EMesh::Market: Market(B); break; case EMesh::Crate: Crate(B); break; case EMesh::Barrel: Barrel(B); break; case EMesh::Gate: Gate(B); break;
             case EMesh::TowerWall: TowerWall(B); break; case EMesh::TowerWhole: TowerWall(B); B.Cylinder(0,0,20,50,52,EMaterial::Slate,16,0.0f); break;
-            case EMesh::TowerRoof: TowerRoof(B); break; case EMesh::Chapel: Civic(B,true); break; case EMesh::Civic: Civic(B,false); break; case EMesh::Industrial: Industrial(B); break; default: break;
+            case EMesh::TowerRoof: TowerRoof(B); break; case EMesh::Chapel: Civic(B,true); break; case EMesh::Civic: Civic(B,false); break; case EMesh::Industrial: Industrial(B); break;
+            case EMesh::Shed: Shed(B); break; case EMesh::FencePanel: FencePanel(B); break; case EMesh::Planter: Planter(B); break;
+            case EMesh::Garden: Garden(B); break; case EMesh::WoodPile: WoodPile(B); break; case EMesh::Cart: Cart(B); break;
+            case EMesh::MarketGoods: MarketGoods(B); break; case EMesh::Fountain: Fountain(B); break; case EMesh::Bollard: Bollard(B); break;
+            case EMesh::NoticeBoard: NoticeBoard(B); break; case EMesh::HayBale: HayBale(B); break; case EMesh::Sack: Sack(B); break;
+            case EMesh::Shelf: Shelf(B); break; case EMesh::Rug: Rug(B); break; case EMesh::Pottery: Pottery(B); break;
+            case EMesh::RoofDormer: RoofDormer(B); break; case EMesh::RoofVent: RoofVent(B); break; case EMesh::WallTorch: WallTorch(B); break;
+            case EMesh::Curb: Curb(B); break; default: break;
         }
         return B.Mesh;
     }

@@ -47,7 +47,7 @@ namespace
             A.HouseVariant == B.HouseVariant && A.DistrictType == B.DistrictType && A.bSplineGenerated == B.bSplineGenerated &&
             Same(A.TerrainNormal, B.TerrainNormal) && Close(A.SplineOffset, B.SplineOffset) && A.bHasSegment == B.bHasSegment &&
             Same(A.SegmentA, B.SegmentA) && Same(A.SegmentB, B.SegmentB) && Close(A.SegmentWidth, B.SegmentWidth) &&
-            Close(A.SegmentHeight, B.SegmentHeight) && A.bTerrainProjected == B.bTerrainProjected && A.bWallModule == B.bWallModule && A.Architecture == B.Architecture;
+            Close(A.SegmentHeight, B.SegmentHeight) && A.bTerrainProjected == B.bTerrainProjected && A.bWallModule == B.bWallModule && A.Architecture == B.Architecture && A.bYardDressing == B.bYardDressing && A.bDressingFromSpline == B.bDressingFromSpline && A.bDressingFromPlaza == B.bDressingFromPlaza && Same(A.DressingAnchor, B.DressingAnchor);
     }
 
     bool Same(const std::vector<L::FItem>& A, const std::vector<L::FItem>& B)
@@ -70,6 +70,38 @@ namespace
     int Houses(const std::vector<L::FItem>& Items)
     {
         return Count(Items, L::ERole::House) + Count(Items, L::ERole::Wall);
+    }
+
+    float FootprintGap(const L::FItem& A, const L::FItem& B)
+    {
+        const L::FVector3 AU = L::Polar(1.0f, A.Yaw), AV{-AU.Y, AU.X, 0.0f};
+        const L::FVector3 BU = L::Polar(1.0f, B.Yaw), BV{-BU.Y, BU.X, 0.0f};
+        const float AX = L::HouseFront(A) * 0.5f, AY = L::HouseSide(A) * 0.5f;
+        const float BX = L::HouseFront(B) * 0.5f, BY = L::HouseSide(B) * 0.5f;
+        const auto Dot = [](const L::FVector3& X, const L::FVector3& Y) { return X.X * Y.X + X.Y * Y.Y; };
+        float Gap = -std::numeric_limits<float>::max();
+        for (const L::FVector3& Axis : {AU, AV, BU, BV})
+        {
+            const float RA = AX * std::abs(Dot(AU, Axis)) + AY * std::abs(Dot(AV, Axis));
+            const float RB = BX * std::abs(Dot(BU, Axis)) + BY * std::abs(Dot(BV, Axis));
+            Gap = std::max(Gap, std::abs(Dot(L::Subtract(B.HouseAnchor, A.HouseAnchor), Axis)) - RA - RB);
+        }
+        return Gap;
+    }
+
+    int HouseOverlaps(const std::vector<L::FItem>& Items)
+    {
+        std::vector<L::FItem> Primaries;
+        for (const L::FItem& Item : Items) if (L::IsPrimaryHouse(Item.Role) && Item.HouseIndex >= 0) Primaries.push_back(Item);
+        int Overlaps = 0;
+        for (std::size_t A = 0; A < Primaries.size(); ++A) for (std::size_t B = A + 1; B < Primaries.size(); ++B)
+        {
+            const L::FItem& X = Primaries[A]; const L::FItem& Y = Primaries[B];
+            const float DX = X.HouseAnchor.X - Y.HouseAnchor.X, DY = X.HouseAnchor.Y - Y.HouseAnchor.Y;
+            const float Radius = (std::hypot(L::HouseFront(X), L::HouseSide(X)) + std::hypot(L::HouseFront(Y), L::HouseSide(Y))) * 0.5f;
+            if (DX * DX + DY * DY <= Radius * Radius && FootprintGap(X, Y) < -0.01f) ++Overlaps;
+        }
+        return Overlaps;
     }
 
     bool AllFinite(const std::vector<L::FItem>& Items)
@@ -158,6 +190,7 @@ namespace
             Expect(!Items.empty(), (Label + ": non-empty").c_str());
             Expect(Houses(Items) == Test.Houses, (Label + ": emitted house count").c_str());
             Expect(AllFinite(Items), (Label + ": finite output and positive scale").c_str());
+            Expect(HouseOverlaps(Items) == 0, (Label + ": default house footprints do not overlap").c_str());
             Expect(Same(Items, Build(S)), (Label + ": deterministic").c_str());
         }
     }
@@ -744,6 +777,85 @@ namespace
         Expect(Total == 48 && Frontage >= 40, "procedural grid districts fill street frontage instead of block centers");
     }
 
+    void TestHouseSeparation()
+    {
+        L::FItem A{L::ERole::House, {}, {1.0f, 1.0f, 1.0f}, 0.0f, 0.0f, 0.0f, 1, 0, 0, {}};
+        L::FItem B{L::ERole::House, {390.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, 0.0f, 0.0f, 0.0f, 2, 0, 1, {390.0f, 0.0f, 0.0f}};
+        Expect(Close(L::HouseSeparation(A, B), -10.0f) && Close(FootprintGap(A, B), -10.0f), "axis-aligned house separation reports shallowest penetration");
+        B.HouseAnchor = {420.0f, 0.0f, 0.0f};
+        Expect(L::HouseSeparation(A, B) > 0.0f, "axis-aligned house separation detects a clear gap");
+        B.HouseAnchor = {300.0f, 300.0f, 0.0f}; B.Yaw = 45.0f;
+        Expect(L::HouseSeparation(A, B) < 0.0f && FootprintGap(A, B) < 0.0f, "rotated house footprints detect corner overlap");
+        B.HouseAnchor = {500.0f, 500.0f, 0.0f};
+        Expect(L::HouseSeparation(A, B) > 0.0f && FootprintGap(A, B) > 0.0f, "rotated house footprints detect diagonal clearance");
+
+        L::FSettings S; S.Format = L::EFormat::VillageRiver;
+        const auto River = Build(S);
+        Expect(HouseOverlaps(River) == 0, "river houses separate without losing the single street format");
+        bool bParts = true;
+        std::vector<L::FItem> Primaries;
+        for (const L::FItem& Item : River) if (L::IsPrimaryHouse(Item.Role) && Item.HouseIndex >= 0) Primaries.push_back(Item);
+        for (const L::FItem& Item : River) if (Item.HouseIndex >= 0 && Item.Role != L::ERole::Wall && Item.Role != L::ERole::House)
+        {
+            const auto Primary = std::find_if(Primaries.begin(), Primaries.end(), [&](const L::FItem& House) { return House.HouseIndex == Item.HouseIndex; });
+            if (Primary != Primaries.end()) bParts = bParts && Same(Item.HouseAnchor, Primary->HouseAnchor);
+        }
+        Expect(bParts, "separation moves house parts with their primary anchor");
+        S.bAlignHousesToStreets = false;
+        const auto Raw = Build(S); const L::FSettings Safe = L::Sanitize(S);
+        bool bRaw = true;
+        for (const L::FItem& Item : Raw) if (L::IsPrimaryHouse(Item.Role) && Item.HouseIndex >= 0)
+            bRaw = bRaw && Same(Item.HouseAnchor, L::JitterPlot(Safe, L::PlotFor(Safe, Item.HouseIndex), Item.HouseIndex).Center);
+        Expect(bRaw, "disabling alignment preserves raw village plots");
+        S.bAlignHousesToStreets = true; S.bRoads = false;
+        Expect(HouseOverlaps(Build(S)) == 0, "village house separation does not require procedural roads");
+        S.bRoads = true; S.bHouseWhole = true;
+        Expect(HouseOverlaps(Build(S)) == 0, "whole village houses use the same physical separation");
+
+        for (L::EFormat Format : {L::EFormat::TownDunesCaravan, L::EFormat::TownSteppeRing, L::EFormat::VillageMarshPump, L::EFormat::TownCrossingFerry})
+        {
+            S = {}; S.Format = Format;
+            for (int Seed = 0; Seed < 20; ++Seed)
+            {
+                S.Seed = Seed;
+                const auto Items = Build(S);
+                Expect(HouseOverlaps(Items) == 0, "compact corner, ring, marsh and ferry houses stay separated across seeds");
+            }
+            for (int Seed : {42, 1338, 9999})
+            {
+                S.Seed = Seed;
+                const auto Items = Build(S);
+                Expect(HouseOverlaps(Items) == 0, "compact corner, ring, marsh and ferry houses stay separated across seeds");
+            }
+        }
+
+        S = {}; S.Format = L::EFormat::CityPristanFan; S.HouseCount = 1200; S.Radius = 75000.0f; S.LayoutJitter = 0.0f;
+        const L::FSettings Harbor = L::Sanitize(S);
+        const float Span = L::HarborEdges[4] - L::HarborEdges[3];
+        const float Margin = L::HarborMargin(Harbor.Radius, L::HarborRows[5], Span, Harbor.StreetWidth);
+        Expect(Close(L::HarborFanRange(Harbor, 5, 3, Margin).Available, 0.0f), "Pristan does not allocate a fully blocked grid sector");
+        float RowRadius = L::HarborRows[5];
+        L::HarborFanAngle(Harbor, 5, 3, Margin, 0, 1, RowRadius);
+        Expect(Close(RowRadius, L::HarborRows[5]), "Pristan fan allocation preserves the original row radius");
+        for (int Row : {4, 6, 7})
+        {
+            const float RowMargin = L::HarborMargin(Harbor.Radius, L::HarborRows[Row], Span, Harbor.StreetWidth);
+            const float Available = L::HarborFanRange(Harbor, Row, 3, RowMargin).Available;
+            Expect(Available > 0.0f && Available < Span * 0.5f, "Pristan allocates only the exposed part of a grid-overlapping sector");
+        }
+        bool bRows = true, bGridClear = true;
+        for (int Index = L::HarborGridCount(Harbor.HouseCount); Index < Harbor.HouseCount; ++Index)
+        {
+            const L::FPlot Plot = L::LargeCityPlot(Harbor, Index);
+            const float Radius = L::Distance2D(Plot.Center, L::HarborCenter(Harbor.Radius)) / Harbor.Radius;
+            bool bKnown = false;
+            for (float Row : L::HarborRows) bKnown = bKnown || Close(Radius, Row, 0.001f);
+            bRows = bRows && bKnown;
+            bGridClear = bGridClear && !L::InHarborGrid(Harbor.Radius, Plot.Center, 0.018f);
+        }
+        Expect(bRows && bGridClear, "Pristan fan houses retain their rows and never collapse into the red grid");
+    }
+
     void TestRoadTerrainContinuity()
     {
         L::FSettings S; S.LandscapeMode = L::ELandscapeMode::Conform; S.LandscapeOffset = 10.0f; S.LandscapeSampleStep = 150.0f; S.SplineSampleStep = 250.0f;
@@ -795,7 +907,7 @@ namespace
 
     void TestArchitectureGeometry()
     {
-        Expect(static_cast<int>(G::EMesh::Count) == 49, "49 generated architecture meshes");
+        Expect(static_cast<int>(G::EMesh::Count) == 68, "68 generated architecture meshes");
         Expect(static_cast<int>(G::EMaterial::Count) == 15, "15 generated materials");
         std::set<std::string> Names;
         for (int Index = 0; Index < static_cast<int>(G::EMesh::Count); ++Index)
@@ -841,6 +953,19 @@ namespace
         Expect(!RayHits(G::Build(G::EMesh::Gate),{0,-100,35},{0,1,0}), "city gate passage opens through the arch");
         Expect(!RayHits(G::Build(G::EMesh::FacadeGothicGround),{0,0,38},{1,0,0}), "gothic house arch is not a solid wall");
         Expect(!RayHits(G::Build(G::EMesh::Gable),{-100,0,0},{1,0,0}), "gable attic window has a real opening");
+        Expect(!RayHits(G::Build(G::EMesh::Shed),{0,0,-35},{1,0,0}), "yard shed has a real doorway");
+        Expect(RayHits(G::Build(G::EMesh::Shed),{0,0,35},{1,0,0}), "yard shed doorway has a lintel");
+        Expect(G::Bounds(G::EMesh::Shed).Max.Z > 70.0f && G::Bounds(G::EMesh::RoofDormer).Max.Z > 50.0f, "new roof geometry has distinct protruding bounds");
+        const auto Normal = [](const G::FMesh& Mesh, const G::FFace& Face)
+        {
+            const G::FPoint& A = Mesh.Vertices[Face.Vertices[0]]; const G::FPoint& B = Mesh.Vertices[Face.Vertices[1]]; const G::FPoint& C = Mesh.Vertices[Face.Vertices[2]];
+            const G::FPoint U{B.X-A.X,B.Y-A.Y,B.Z-A.Z}, V{C.X-A.X,C.Y-A.Y,C.Z-A.Z};
+            return G::FPoint{U.Y*V.Z-U.Z*V.Y,U.Z*V.X-U.X*V.Z,U.X*V.Y-U.Y*V.X};
+        };
+        G::FBuilder Ring; Ring.Ring(0,0,0,10,20,10,G::EMaterial::Stone,8);
+        Expect(Normal(Ring.Mesh,Ring.Mesh.Faces[0]).X > 0.0f && Normal(Ring.Mesh,Ring.Mesh.Faces[1]).X < 0.0f && Normal(Ring.Mesh,Ring.Mesh.Faces[2]).Z > 0.0f && Normal(Ring.Mesh,Ring.Mesh.Faces[3]).Z < 0.0f, "fountain and pottery rings have outward winding");
+        G::FBuilder Discs; Discs.DiscY(0,0,0,10,G::EMaterial::Wood,8,true); Discs.DiscY(0,0,0,10,G::EMaterial::Wood,8,false);
+        Expect(Normal(Discs.Mesh,Discs.Mesh.Faces[0]).Y > 0.0f && Normal(Discs.Mesh,Discs.Mesh.Faces[8]).Y < 0.0f, "log ends and cart wheels have correctly oriented Y caps");
         Expect(G::Bounds(G::EMesh::Stair).Max.Z > 50.0f && G::Bounds(G::EMesh::FacadeGothicGround).Max.X > 50.0f, "architecture bounds include protruding rails and arches");
     }
 
@@ -876,6 +1001,248 @@ namespace
         S.bHouseWhole = false; S.bWallMeshCustom = true; const std::vector<L::FItem> CustomWall = Build(S);
         Expect(Count(CustomWall,L::ERole::Wall) == 1 && Count(CustomWall,L::ERole::Facade) == 0 && Count(CustomWall,L::ERole::SideWall) == 0, "custom wall mesh replaces generated facade and side panels");
         S.ArchitectureStyle = static_cast<L::EArchitectureStyle>(255); Expect(L::Sanitize(S).ArchitectureStyle == L::EArchitectureStyle::Auto, "invalid architecture style falls back to auto");
+    }
+
+    bool YardRole(L::ERole Role)
+    {
+        return Role == L::ERole::Shed || Role == L::ERole::YardFence || Role == L::ERole::Planter || Role == L::ERole::Garden || Role == L::ERole::WoodPile || Role == L::ERole::Cart || Role == L::ERole::MarketGoods || Role == L::ERole::HayBale || Role == L::ERole::Sack;
+    }
+
+    bool PublicRole(L::ERole Role)
+    {
+        return Role == L::ERole::StreetCurb || Role == L::ERole::StreetPaving || Role == L::ERole::StreetLantern || Role == L::ERole::StreetBench || Role == L::ERole::Fountain || Role == L::ERole::Bollard || Role == L::ERole::NoticeBoard || Role == L::ERole::Planter;
+    }
+
+    int YardCount(const std::vector<L::FItem>& Items)
+    {
+        return static_cast<int>(std::count_if(Items.begin(), Items.end(), [](const L::FItem& Item) { return Item.HouseIndex >= 0 && YardRole(Item.Role); }));
+    }
+
+    int PublicCount(const std::vector<L::FItem>& Items)
+    {
+        return static_cast<int>(std::count_if(Items.begin(), Items.end(), [](const L::FItem& Item) { return Item.HouseIndex < 0 && PublicRole(Item.Role); }));
+    }
+
+    int InteriorClutter(const std::vector<L::FItem>& Items)
+    {
+        return static_cast<int>(std::count_if(Items.begin(), Items.end(), [](const L::FItem& Item)
+        {
+            if (Item.HouseIndex < 0) return false;
+            if (Item.Role == L::ERole::Shelf || Item.Role == L::ERole::Rug || Item.Role == L::ERole::Pottery) return true;
+            if (Item.Role != L::ERole::Sack || Item.bYardDressing) return false;
+            const L::FVector3 Local = L::RotateLocal(L::Subtract(Item.Location, Item.HouseAnchor), -Item.Yaw);
+            return std::abs(Local.X) < 190.0f && std::abs(Local.Y) < 165.0f;
+        }));
+    }
+
+    int RoofDetails(const std::vector<L::FItem>& Items)
+    {
+        return Count(Items, L::ERole::RoofDormer) + Count(Items, L::ERole::RoofVent);
+    }
+
+    void TestDressing()
+    {
+        L::FSettings S; S.HouseCount = 8;
+        const std::vector<L::FItem> Base = Build(S);
+        Expect(YardCount(Base) > 15 && PublicCount(Base) > 10 && InteriorClutter(Base) >= 24 && RoofDetails(Base) >= 8 && Count(Base,L::ERole::WallTorch) == 8, "default settlement fills yards, public space, interiors and roofs");
+        Expect(Count(Base,L::ERole::Fountain) > 0 && Count(Base,L::ERole::StreetCurb) > 0 && Count(Base,L::ERole::StreetPaving) > 0 && Count(Base,L::ERole::StreetLantern) > 0 && Count(Base,L::ERole::StreetBench) > 0, "default public furniture includes a fountain, curbs, paving, lamps and benches");
+        Expect(Count(Base,L::ERole::YardFence) > 0, "default village includes yard fencing in available space");
+        Expect(Same(Base, Build(S)), "dressing is deterministic");
+        S.SettlementDensity = 0.0f; S.DetailDensity = 0.0f;
+        const std::vector<L::FItem> Empty = Build(S);
+        Expect(YardCount(Empty) == 0 && PublicCount(Empty) == 0 && InteriorClutter(Empty) == 0 && RoofDetails(Empty) == 0 && Count(Empty,L::ERole::WallTorch) == 0, "zero densities disable only added dressing");
+        Expect(Count(Empty,L::ERole::Paving) == 8 && Count(Empty,L::ERole::Table) == 8 && Count(Empty,L::ERole::Roof) == 16, "zero densities preserve baseline house details and roofs");
+        S.SettlementDensity = 0.5f; S.DetailDensity = 0.5f; const std::vector<L::FItem> Low = Build(S);
+        S.SettlementDensity = 1.5f; S.DetailDensity = 1.5f; const std::vector<L::FItem> High = Build(S);
+        S.SettlementDensity = 2.0f; S.DetailDensity = 2.0f; const std::vector<L::FItem> Max = Build(S);
+        Expect(YardCount(Low) < YardCount(Base) && YardCount(Base) < YardCount(High) && YardCount(High) < YardCount(Max), "yard density is monotonic");
+        Expect(PublicCount(Low) < PublicCount(Base) && PublicCount(Base) < PublicCount(High) && PublicCount(High) < PublicCount(Max), "public density is monotonic");
+        Expect(InteriorClutter(Low) < InteriorClutter(Base) && InteriorClutter(Base) < InteriorClutter(High) && InteriorClutter(High) < InteriorClutter(Max), "interior detail density is monotonic");
+        Expect(RoofDetails(Low) < RoofDetails(Base) && RoofDetails(Base) < RoofDetails(High) && RoofDetails(High) < RoofDetails(Max), "roof detail density is monotonic");
+        S = {}; S.bCourtyards = false; const std::vector<L::FItem> NoYards = Build(S);
+        Expect(YardCount(NoYards) == 0 && PublicCount(NoYards) > 0 && InteriorClutter(NoYards) > 0, "courtyard switch is independent of public and interior details");
+        S = {}; S.bStreetFurniture = false; const std::vector<L::FItem> NoPublic = Build(S);
+        Expect(PublicCount(NoPublic) == 0 && YardCount(NoPublic) > 0 && Count(NoPublic,L::ERole::Paving) == 8, "public switch is independent of house street details and yards");
+        S = {}; S.bInteriorClutter = false; const std::vector<L::FItem> NoClutter = Build(S);
+        Expect(InteriorClutter(NoClutter) == 0 && RoofDetails(NoClutter) > 0 && Count(NoClutter,L::ERole::Table) == 8, "interior clutter switch preserves baseline furniture");
+        S = {}; S.bRoofDetails = false; const std::vector<L::FItem> NoRoof = Build(S);
+        Expect(RoofDetails(NoRoof) == 0 && Count(NoRoof,L::ERole::WallTorch) > 0 && Count(NoRoof,L::ERole::Roof) == 16, "roof switch preserves baseline roofs and facade torches");
+        S = {}; S.bFences = false; const std::vector<L::FItem> NoFences = Build(S);
+        Expect(Count(NoFences,L::ERole::YardFence) == 0 && YardCount(NoFences) > 0, "fence switch suppresses yard fences without suppressing yards");
+        S = {}; S.bFenceWhole = true; S.SettlementDensity = 2.0f; const std::vector<L::FItem> CustomFences = Build(S);
+        Expect(Count(CustomFences,L::ERole::YardFence) > 0, "custom fence mesh is reused for yard fencing");
+        for (const L::FItem& Fence : CustomFences) if (Fence.Role == L::ERole::YardFence) Expect(Close(Fence.Scale.X,Fence.Scale.Y) && Close(Fence.Scale.Y,Fence.Scale.Z) && Close(Fence.Location.Z,Fence.HouseAnchor.Z), "custom yard fences preserve uniform scale and ground pivot");
+        S = {}; S.bProps = false; const std::vector<L::FItem> NoProps = Build(S);
+        Expect(Count(NoProps,L::ERole::Planter) == 0 && Count(NoProps,L::ERole::Garden) == 0 && Count(NoProps,L::ERole::StreetBench) == 0 && Count(NoProps,L::ERole::Fountain) == 0 && InteriorClutter(NoProps) == 0 && Count(NoProps,L::ERole::Shed) > 0 && Count(NoProps,L::ERole::StreetLantern) > 0, "props switch removes movable dressing but keeps sheds and lights");
+        S = {}; S.bDetails = false; const std::vector<L::FItem> NoDetails = Build(S);
+        Expect(RoofDetails(NoDetails) == 0 && Count(NoDetails,L::ERole::WallTorch) == 0 && Count(NoDetails,L::ERole::StreetLantern) == 0 && Count(NoDetails,L::ERole::Bollard) == 0 && Count(NoDetails,L::ERole::StreetCurb) == 0 && Count(NoDetails,L::ERole::StreetBench) > 0, "details switch suppresses architectural dressing but not public benches");
+        S = {}; S.bHouseWhole = true; const std::vector<L::FItem> Whole = Build(S);
+        Expect(YardCount(Whole) == 0 && RoofDetails(Whole) == 0 && InteriorClutter(Whole) == 0 && Count(Whole,L::ERole::WallTorch) == 0 && PublicCount(Whole) > 0, "whole house meshes retain priority while public dressing remains");
+        S = {}; S.bRoofMeshCustom = true; const std::vector<L::FItem> Roof = Build(S);
+        Expect(RoofDetails(Roof) == 0 && InteriorClutter(Roof) > 0 && Count(Roof,L::ERole::WallTorch) > 0, "custom roof panels suppress generated roof dressing");
+        S = {}; S.bHouseRoofWhole = true; Expect(RoofDetails(Build(S)) == 0, "whole roof suppresses generated roof dressing");
+        S = {}; S.bHouseFloorWhole = true; const std::vector<L::FItem> Modular = Build(S);
+        Expect(YardCount(Modular) == 0 && InteriorClutter(Modular) == 0 && RoofDetails(Modular) > 0, "custom floors suppress unknown yard footprints and interiors but allow generated roofs");
+        S = {}; S.bRoads = false; const std::vector<L::FItem> NoRoads = Build(S);
+        Expect(PublicCount(NoRoads) == 0 && YardCount(NoRoads) > 0, "public dressing requires roads while yards remain available");
+        S = {}; S.bWater = false; Expect(Count(Build(S),L::ERole::Fountain) == 0, "water switch suppresses plaza fountains");
+        S = {}; S.Format = L::EFormat::VillageMarsh; const std::vector<L::FItem> Marsh = Build(S);
+        Expect(YardCount(Marsh) > 0 && Count(Marsh,L::ERole::YardDeck) > 0 && Count(Marsh,L::ERole::YardSupport) > 0, "marsh yards use raised decks instead of floating in water");
+        for (const L::FItem& Deck : Marsh) if (Deck.Role == L::ERole::YardDeck) for (const L::FItem& Boardwalk : Marsh) if (Boardwalk.Role == L::ERole::Boardwalk)
+        {
+            L::FVector3 A, B;
+            if (L::ItemSegment(Boardwalk,A,B)) Expect(L::ClosestSegment(Deck.Location,A,B).Distance >= L::ItemWidth(Boardwalk)*0.5f + std::max(Deck.Scale.X,Deck.Scale.Y)*50.0f, "marsh yard decks keep existing boardwalks clear");
+        }
+        S.bRoads = false; Expect(YardCount(Build(S)) == 0, "marsh yards require boardwalk support");
+
+        S = {}; S.HouseCount = 8;
+        const std::vector<L::FRoadGeometry> Roads = L::CollectRoads(S, Base);
+        for (const L::FItem& Item : Base)
+        {
+            if (Item.HouseIndex >= 0 && YardRole(Item.Role))
+            {
+                const auto Primary = std::find_if(Base.begin(), Base.end(), [&](const L::FItem& Candidate) { return Candidate.HouseIndex == Item.HouseIndex && L::IsPrimaryHouse(Candidate.Role); });
+                Expect(Primary != Base.end(), "yard item has a primary house");
+                if (Primary == Base.end()) continue;
+                const L::FVector3 Local = L::RotateLocal(L::Subtract(Item.Location, Primary->HouseAnchor), -Primary->Yaw);
+                Expect(std::abs(Local.X) > L::HouseFront(*Primary) * 0.5f + 15.0f || std::abs(Local.Y) > L::HouseSide(*Primary) * 0.5f + 15.0f, "yard item stays outside its house footprint");
+                Expect(Item.District == Primary->District && Item.Architecture == Primary->Architecture && Same(Item.HouseAnchor, Primary->HouseAnchor), "yard metadata follows its house");
+                const L::FRoadMatch Road = L::ClosestRoad(S, Roads, Item.Location, Item.HouseIndex);
+                if (Road.Closest.Segment >= 0) Expect(Road.Closest.Distance >= Road.Width * 0.5f + 20.0f, "yard item keeps the road clear");
+            }
+            if (Item.HouseIndex < 0 && PublicRole(Item.Role))
+            {
+                const L::FRoadMatch Road = L::ClosestRoad(S, Roads, Item.Location, -1);
+                if (Road.Closest.Segment >= 0) Expect(Road.Closest.Distance >= Road.Width * 0.5f + 15.0f, "public furniture keeps the drivable lane clear");
+            }
+        }
+        S.bUseStreetSplines = true; S.bReplaceProceduralRoads = true; S.HouseCount = 0; S.bTrees = false; S.bTower = false; S.bWell = false; S.bVeins = false;
+        S.Streets.push_back({{{-3000.0f,0.0f,500.0f},{3000.0f,0.0f,500.0f}},false});
+        std::vector<L::FItem> Spline = Build(S);
+        Expect(PublicCount(Spline) > 0, "public dressing follows explicit spline roads");
+        for (const L::FItem& Item : Spline) if (Item.HouseIndex < 0 && PublicRole(Item.Role))
+        {
+            Expect(std::abs(Item.Location.Y) >= S.StreetWidth * 0.5f + 15.0f, "spline furniture stays outside the road");
+            if (Item.bDressingFromSpline) Expect(!Item.bSplineGenerated && Close(Item.Location.Z,500.0f + Item.SplineOffset), "spline furniture retains raw height without landscape and separate metadata");
+        }
+        Expect(std::any_of(Spline.begin(), Spline.end(), [](const L::FItem& Item) { return Item.bDressingFromSpline; }), "explicit roads create terrain-aware roadside dressing");
+        S.SettlementDensity = 2.0f; S.Streets = {{{{-150.0f,1000.0f,0.0f},{150.0f,1000.0f,0.0f}},false}};
+        Expect(Count(Build(S),L::ERole::StreetCurb) == 1, "short roads do not overlap dense curb samples");
+        S.Streets = {{{{-3000.0f,0.0f,500.0f},{3000.0f,0.0f,500.0f}},false}};
+        S.SettlementDensity = 1.0f;
+        S.LandscapeMode = L::ELandscapeMode::Snap; S.LandscapeOffset = 25.0f;
+        L::ProjectTerrain(S,Spline,[](float,float,float& Z) { Z=100.0f; return true; });
+        for (const L::FItem& Item : Spline) if (Item.bDressingFromSpline) Expect(Item.bTerrainProjected && Close(Item.Location.Z,125.0f + Item.SplineOffset), "spline furniture ignores raw spline Z when projected onto landscape");
+        S = {}; S.HouseCount = 8; S.LandscapeMode = L::ELandscapeMode::Conform;
+        std::vector<L::FItem> Terrain = Build(S);
+        L::ProjectTerrain(S, Terrain, [](float, float, float& Z) { Z = 100.0f; return true; });
+        for (const L::FItem& Item : Terrain) if (Item.HouseIndex >= 0 && YardRole(Item.Role)) Expect(Item.bTerrainProjected && Close(Item.HouseAnchor.Z, 100.0f) && Item.Location.Z >= 100.0f, "yard items project with their house anchor");
+        S.LandscapeMode = L::ELandscapeMode::Snap; Terrain = Build(S);
+        for (const L::FItem& Item : Terrain) if (Item.bDressingFromPlaza) Expect(Item.HouseIndex < 0 && Same(Item.DressingAnchor, {0.0f,0.0f,4.0f}), "plaza furniture records the plaza anchor without using a house index");
+        L::ProjectTerrain(S,Terrain,[](float X,float,float& Z) { Z = X * 0.25f; return true; });
+        for (const L::FItem& Item : Terrain) if (Item.bDressingFromPlaza)
+        {
+            Expect(Item.bTerrainProjected && Close(Item.DressingAnchor.Z, 4.0f), "plaza furniture projects from the plaza center on a slope");
+        }
+        for (const L::FItem& Item : Terrain) if (Item.bYardDressing)
+        {
+            Expect(Item.bTerrainProjected && Close(Item.HouseAnchor.Z, std::round(Item.HouseAnchor.X * 20.0f) / 20.0f * 0.25f), "yard anchor preserves the house terrain height");
+            if (Item.Role == L::ERole::Shed) Expect(Close(Item.Location.Z, std::round(Item.Location.X * 20.0f) / 20.0f * 0.25f + Item.Scale.Z * 50.0f), "yard shed follows local terrain height in Snap mode");
+        }
+        S = {}; S.Format = L::EFormat::CityGrid; S.HouseCount = 3; S.DetailDensity = 2.0f; const std::vector<L::FItem> City = Build(S);
+        for (const L::FItem& Item : City) if (Item.HouseIndex >= 0 && !Item.bYardDressing && (Item.Role == L::ERole::Pottery || Item.Role == L::ERole::Sack))
+        {
+            const L::FVector3 Local = L::RotateLocal(L::Subtract(Item.Location, Item.HouseAnchor), -Item.Yaw);
+            if (Item.Role == L::ERole::Pottery) Expect(Local.X + Item.Scale.X * 50.0f < -152.0f, "pottery is clear of the stairs");
+            if (Item.Role == L::ERole::Sack && Local.Y > 0.0f) Expect(Local.Y - Item.Scale.Y * 50.0f > 100.0f, "interior sacks do not overlap upper floor chairs");
+            if (Item.Role == L::ERole::Sack && Local.Y < 0.0f) Expect(Local.Y + Item.Scale.Y * 50.0f < -90.0f, "interior sacks stay away from the doorway");
+        }
+        S.SettlementDensity = std::numeric_limits<float>::quiet_NaN(); S.DetailDensity = std::numeric_limits<float>::infinity();
+        const L::FSettings Safe = L::Sanitize(S); Expect(Close(Safe.SettlementDensity,1.0f) && Close(Safe.DetailDensity,1.0f), "nonfinite density falls back to balanced defaults");
+        S.SettlementDensity = -5.0f; S.DetailDensity = 20.0f; const L::FSettings Clamped = L::Sanitize(S); Expect(Close(Clamped.SettlementDensity,0.0f) && Close(Clamped.DetailDensity,2.0f), "density clamps to zero and two");
+    }
+
+    std::vector<std::pair<int,L::ERole>> YardSignature(const std::vector<L::FItem>& Items)
+    {
+        std::vector<std::pair<int,L::ERole>> Signature;
+        for (const L::FItem& Item : Items) if (Item.bYardDressing && YardRole(Item.Role)) Signature.push_back({Item.HouseIndex,Item.Role});
+        return Signature;
+    }
+
+    void TestDressingDiversityAndDistribution()
+    {
+        L::FSettings S; S.bRoads = false; S.bTrees = false; S.bFences = false; S.bTower = false; S.bWell = false; S.bVeins = false; S.bStreetFurniture = false; S.LayoutJitter = 0.0f; S.SettlementDensity = 2.0f;
+        const std::vector<L::FItem> SeedA = Build(S); S.Seed = 1338; const std::vector<L::FItem> SeedB = Build(S);
+        Expect(YardCount(SeedA) == YardCount(SeedB) && YardSignature(SeedA) != YardSignature(SeedB), "seed varies secondary yard props without changing the item count when plots are fixed");
+        bool bYawChanged = false;
+        for (const L::FItem& A : SeedA) if (A.bYardDressing && (A.Role == L::ERole::Planter || A.Role == L::ERole::HayBale || A.Role == L::ERole::Sack))
+            for (const L::FItem& B : SeedB) if (B.bYardDressing && B.HouseIndex == A.HouseIndex && B.Role == A.Role && Same(A.Location,B.Location) && !Close(A.Yaw,B.Yaw)) bYawChanged = true;
+        Expect(bYawChanged, "seed varies the orientation of square yard props with fixed plots");
+
+        S = {}; S.bRoads = false; S.bStreetFurniture = false; S.bFences = false; S.bProps = false; S.SettlementDensity = 0.1f;
+        L::FItem House; House.Role = L::ERole::House; House.HouseIndex = 0;
+        L::FItem Blocker; Blocker.Role = L::ERole::Crate; Blocker.Location = {-340.0f,0.0f,0.0f}; Blocker.Scale = {0.6f,0.6f,0.6f};
+        std::vector<L::FItem> Manual{House,Blocker}; L::BuildDressing(S,Manual);
+        const auto Shed = std::find_if(Manual.begin(),Manual.end(),[](const L::FItem& Item) { return Item.Role == L::ERole::Shed; });
+        Expect(Shed != Manual.end(), "a blocked rear yard candidate tries the adjacent free space");
+        if (Shed != Manual.end())
+        {
+            Expect(Close(Shed->Location.X,-340.0f) && Close(std::abs(Shed->Location.Y),140.0f), "rear yard fallback stays behind the house and mirrors the blocked position");
+            Expect(!L::DressingHits(L::DressingShape(Blocker),Shed->Location,80.0f) && !L::DressingHits(L::DressingShape(House),Shed->Location,0.0f), "rear yard fallback clears both blocker and house");
+            Expect(Close(Shed->Yaw,180.0f), "shed doorway faces away from its house");
+        }
+        L::FItem Left = Blocker, Right = Blocker; Left.Location.Y = -140.0f; Right.Location.Y = 140.0f;
+        Manual = {House,Blocker,Left,Right}; L::BuildDressing(S,Manual);
+        Expect(Count(Manual,L::ERole::Shed) == 0, "yard fallback does not force an item into occupied alternatives");
+
+        S.bFences = true; Blocker.Location = {-65.0f,350.0f,0.0f}; Manual = {House,Blocker}; L::BuildDressing(S,Manual);
+        const auto Fence = std::find_if(Manual.begin(),Manual.end(),[](const L::FItem& Item) { return Item.Role == L::ERole::YardFence; });
+        Expect(Fence != Manual.end(), "a blocked yard fence tries the opposite side");
+        if (Fence != Manual.end()) Expect(Close(Fence->Location.X,-65.0f) && Close(Fence->Location.Y,-350.0f) && !L::DressingHits(L::DressingShape(Blocker),Fence->Location,62.5f), "yard fence fallback preserves the footprint and clears the blocker");
+
+        const std::vector<float> Low = L::DressingRoadSamples(10000.0f,0.5f), Balanced = L::DressingRoadSamples(10000.0f,1.0f), High = L::DressingRoadSamples(10000.0f,1.5f), Max = L::DressingRoadSamples(10000.0f,2.0f);
+        Expect(Low.size() < Balanced.size() && Balanced.size() < High.size() && High.size() < Max.size(), "road sample tiers strictly increase density");
+        for (const float Sample : Low) Expect(std::find(Balanced.begin(),Balanced.end(),Sample) != Balanced.end(), "balanced road density retains all low-density samples");
+        for (const float Sample : Balanced) Expect(std::find(High.begin(),High.end(),Sample) != High.end(), "high road density retains all balanced samples");
+        for (const float Sample : High) Expect(std::find(Max.begin(),Max.end(),Sample) != Max.end(), "maximum road density retains all high-density samples");
+        for (std::size_t A = 0; A < Max.size(); ++A) for (std::size_t B = A + 1; B < Max.size(); ++B) Expect(std::abs(Max[A]-Max[B])*10000.0f >= 155.0f, "dense road samples remain separated");
+        Expect(L::DressingRoadSamples(300.0f,2.0f).size() == 1, "short road samples are deduplicated at maximum density");
+        Expect(L::DressingRoadSamples(std::numeric_limits<float>::quiet_NaN(),2.0f).empty() && L::DressingRoadSamples(std::numeric_limits<float>::infinity(),2.0f).empty(), "invalid road lengths cannot generate samples");
+        const std::vector<float> LongLow = L::DressingRoadSamples(66000.0f,0.5f), LongBalanced = L::DressingRoadSamples(66000.0f,1.0f), LongHigh = L::DressingRoadSamples(66000.0f,1.5f), LongMax = L::DressingRoadSamples(66000.0f,2.0f);
+        Expect(LongLow.size() < LongBalanced.size() && LongBalanced.size() < LongHigh.size() && LongHigh.size() < LongMax.size(), "long road fine partitions still increase density");
+        for (const float Sample : LongLow) Expect(std::find(LongBalanced.begin(),LongBalanced.end(),Sample) != LongBalanced.end(), "long road low samples survive balanced density");
+        for (const float Sample : LongBalanced) Expect(std::find(LongHigh.begin(),LongHigh.end(),Sample) != LongHigh.end(), "long road balanced samples survive the finer partition");
+        for (const float Sample : LongHigh) Expect(std::find(LongMax.begin(),LongMax.end(),Sample) != LongMax.end(), "long road high samples survive maximum density");
+        for (std::size_t A = 0; A < LongMax.size(); ++A) for (std::size_t B = A + 1; B < LongMax.size(); ++B) Expect(std::abs(LongMax[A]-LongMax[B])*66000.0f >= 155.0f, "fine long road samples remain separated from coarse samples");
+
+        S = {}; S.bUseStreetSplines = true; S.bReplaceProceduralRoads = true; S.HouseCount = 0; S.bTrees = false; S.bTower = false; S.bWell = false; S.bVeins = false; S.bFences = false; S.bProps = false; S.SettlementDensity = 0.5f;
+        for (int I = 0; I < 10; ++I) { const float Y = 4000.0f + 1600.0f * static_cast<float>(I); S.Streets.push_back({{{-12000.0f,Y,0.0f},{12000.0f,Y,0.0f}},false}); }
+        const std::vector<L::FItem> Roads = Build(S);
+        for (int I = 0; I < 10; ++I)
+        {
+            const float Y = 4000.0f + 1600.0f * static_cast<float>(I);
+            int RoadItems = 0;
+            for (const L::FItem& Item : Roads) if (Item.bDressingFromSpline && std::abs(Item.Location.Y-Y) < 300.0f)
+            {
+                ++RoadItems;
+                Expect(Item.HouseIndex < 0 && !Item.bSplineGenerated, "distributed spline furniture preserves its public metadata");
+            }
+            Expect(RoadItems >= 8 && RoadItems <= 16, "a limited roadside budget is distributed across all parallel splines");
+        }
+
+        S = {}; S.Format = L::EFormat::CityWaltConcentric; S.HouseCount = 0; S.bGround = false; S.bTrees = false; S.bFences = false; S.bTower = false; S.bWell = false; S.bVeins = false; S.bProps = false; S.bCityWalls = false; S.bCityLandmarks = false; S.bWater = false; S.bCourtyards = false; S.SettlementDensity = 0.5f;
+        const std::vector<L::FItem> City = Build(S);
+        Expect(L::CollectRoads(S,City).size() > 100, "large city procedural network exercises the road budget");
+        int Quadrants[4] = {};
+        for (const L::FItem& Item : City) if (!Item.bDressingFromPlaza && (Item.Role == L::ERole::StreetCurb || Item.Role == L::ERole::StreetPaving || Item.Role == L::ERole::StreetLantern || Item.Role == L::ERole::Bollard) && std::abs(Item.Location.X) > 1000.0f && std::abs(Item.Location.Y) > 1000.0f)
+            ++Quadrants[(Item.Location.X >= 0.0f ? 1 : 0) + (Item.Location.Y >= 0.0f ? 2 : 0)];
+        for (int Count : Quadrants) Expect(Count > 0, "large city roadside dressing reaches all four quadrants within a limited budget");
+
+        S = {}; S.bCourtyards = false; const std::vector<L::FItem> Ring = Build(S);
+        const auto Plaza = std::find_if(Ring.begin(),Ring.end(),[](const L::FItem& Item) { return Item.Role == L::ERole::Plaza; });
+        Expect(Plaza != Ring.end(), "plaza is present for roadside clearance regression");
+        if (Plaza != Ring.end()) for (const L::FItem& Item : Ring) if (Item.HouseIndex < 0 && PublicRole(Item.Role) && !Item.bDressingFromPlaza)
+            Expect(L::Distance2D(Item.Location,Plaza->Location) >= std::max(Plaza->Scale.X,Plaza->Scale.Y)*50.0f, "roadside dressing stays outside plazas reserved for public furniture");
     }
 
     void TestSanitizeAndExtremeValues()
@@ -932,9 +1299,12 @@ int main()
     TestDistrictMeshesAndHistoricalLayout();
     TestWallAndRoadModules();
     TestDistrictStreetFrontage();
+    TestHouseSeparation();
     TestRoadTerrainContinuity();
     TestArchitectureGeometry();
     TestArchitectureLayout();
+    TestDressing();
+    TestDressingDiversityAndDistribution();
     TestSanitizeAndExtremeValues();
     std::cout << Assertions << " assertions, " << Failures << " failures\n";
     return Failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

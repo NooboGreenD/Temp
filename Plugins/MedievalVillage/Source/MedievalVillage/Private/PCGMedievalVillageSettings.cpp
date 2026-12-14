@@ -52,7 +52,28 @@ namespace
             case ERole::Lantern: return EMesh::Lantern;
             case ERole::Bench: return EMesh::Bench;
             case ERole::Banner: return EMesh::Banner;
-            case ERole::Paving: return EMesh::Paving;
+            case ERole::Paving: case ERole::StreetPaving: return EMesh::Paving;
+            case ERole::Shed: return EMesh::Shed;
+            case ERole::YardFence: return EMesh::FencePanel;
+            case ERole::Planter: return EMesh::Planter;
+            case ERole::Garden: return EMesh::Garden;
+            case ERole::WoodPile: return EMesh::WoodPile;
+            case ERole::Cart: return EMesh::Cart;
+            case ERole::MarketGoods: return EMesh::MarketGoods;
+            case ERole::Fountain: return EMesh::Fountain;
+            case ERole::Bollard: return EMesh::Bollard;
+            case ERole::NoticeBoard: return EMesh::NoticeBoard;
+            case ERole::HayBale: return EMesh::HayBale;
+            case ERole::Sack: return EMesh::Sack;
+            case ERole::Shelf: return EMesh::Shelf;
+            case ERole::Rug: return EMesh::Rug;
+            case ERole::Pottery: return EMesh::Pottery;
+            case ERole::RoofDormer: return EMesh::RoofDormer;
+            case ERole::RoofVent: return EMesh::RoofVent;
+            case ERole::WallTorch: return EMesh::WallTorch;
+            case ERole::StreetCurb: return EMesh::Curb;
+            case ERole::StreetLantern: return EMesh::Lantern;
+            case ERole::StreetBench: return EMesh::Bench;
             case ERole::Plaza: case ERole::DistrictPlaza: return EMesh::Plaza;
             case ERole::Crate: return EMesh::Crate;
             case ERole::Barrel: return EMesh::Barrel;
@@ -207,6 +228,30 @@ namespace
             case ERole::Bench: return Default(S.DefaultCubeMesh);
             case ERole::Banner: return Default(S.DefaultCubeMesh);
             case ERole::Paving: return Default(S.DefaultCubeMesh);
+            case ERole::Shed: return Default(S.DefaultCubeMesh);
+            case ERole::YardFence: return S.FenceMesh.IsNull() ? Default(S.DefaultCubeMesh) : PickMesh(S.FenceMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::Planter: return Default(S.DefaultCubeMesh);
+            case ERole::Garden: return Default(S.DefaultCubeMesh);
+            case ERole::WoodPile: return Default(S.DefaultCubeMesh);
+            case ERole::Cart: return Default(S.DefaultCubeMesh);
+            case ERole::MarketGoods: return Default(S.DefaultCubeMesh);
+            case ERole::Fountain: return Default(S.DefaultCubeMesh);
+            case ERole::Bollard: return Default(S.DefaultCubeMesh);
+            case ERole::NoticeBoard: return Default(S.DefaultCubeMesh);
+            case ERole::HayBale: return Default(S.DefaultCubeMesh);
+            case ERole::Sack: return Default(S.DefaultCubeMesh);
+            case ERole::Shelf: return Default(S.DefaultCubeMesh);
+            case ERole::Rug: return Default(S.DefaultCubeMesh);
+            case ERole::Pottery: return Default(S.DefaultCubeMesh);
+            case ERole::RoofDormer: return Default(S.DefaultCubeMesh);
+            case ERole::RoofVent: return Default(S.DefaultCubeMesh);
+            case ERole::WallTorch: return Default(S.DefaultCubeMesh);
+            case ERole::StreetCurb: return Default(S.DefaultCubeMesh);
+            case ERole::StreetPaving: return Default(S.DefaultCubeMesh);
+            case ERole::StreetLantern: return Default(S.DefaultCubeMesh);
+            case ERole::StreetBench: return Default(S.DefaultCubeMesh);
+            case ERole::YardDeck: return PickMesh(S.DockMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::YardSupport: return PickMesh(S.TrunkMesh, S.DefaultCylinderMesh, bCustom);
             default: return {};
         }
     }
@@ -310,6 +355,8 @@ namespace
             case ERole::Dock:
             case ERole::Boardwalk:
             case ERole::Stilt:
+            case ERole::YardDeck:
+            case ERole::YardSupport:
             case ERole::Ferry: return S.WoodMaterial.ToSoftObjectPath();
             case ERole::Window: return S.WindowMaterial.ToSoftObjectPath();
             case ERole::Tower:
@@ -364,6 +411,28 @@ namespace
             case ERole::Bench: return {};
             case ERole::Banner: return {};
             case ERole::Paving: return {};
+            case ERole::Shed: return {};
+            case ERole::YardFence: return {};
+            case ERole::Planter: return {};
+            case ERole::Garden: return {};
+            case ERole::WoodPile: return {};
+            case ERole::Cart: return {};
+            case ERole::MarketGoods: return {};
+            case ERole::Fountain: return {};
+            case ERole::Bollard: return {};
+            case ERole::NoticeBoard: return {};
+            case ERole::HayBale: return {};
+            case ERole::Sack: return {};
+            case ERole::Shelf: return {};
+            case ERole::Rug: return {};
+            case ERole::Pottery: return {};
+            case ERole::RoofDormer: return {};
+            case ERole::RoofVent: return {};
+            case ERole::WallTorch: return {};
+            case ERole::StreetCurb: return {};
+            case ERole::StreetPaving: return {};
+            case ERole::StreetLantern: return {};
+            case ERole::StreetBench: return {};
             default: return {};
         }
     }
@@ -391,6 +460,13 @@ namespace
         Out.bDetails = S.IncludeDetails;
         Out.bInteriors = S.IncludeInteriors;
         Out.bStreetDetails = S.IncludeStreetDetails;
+        Out.SettlementDensity = S.SettlementDensity;
+        Out.DetailDensity = S.DetailDensity;
+        Out.bCourtyards = S.IncludeCourtyards;
+        Out.bStreetFurniture = S.IncludeStreetFurniture;
+        Out.bInteriorClutter = S.IncludeInteriorClutter;
+        Out.bRoofDetails = S.IncludeRoofDetails;
+        Out.bRoofMeshCustom = !S.RoofMesh.IsNull();
         Out.ArchitectureStyle = static_cast<EArchitectureStyle>(static_cast<uint8>(S.ArchitectureStyle));
         Out.bWallMeshCustom = !S.WallMesh.IsNull();
         Out.bHouseWhole = !S.HouseMesh.IsNull();
