@@ -1,6 +1,7 @@
 #include "MedievalVillageActor.h"
 
 #include "MedievalVillageLayout.h"
+#include "MedievalVillageMesh.h"
 #include "MedievalVillageParameters.h"
 #include "MedievalVillageTerrain.h"
 #include "Components/SplineComponent.h"
@@ -138,6 +139,7 @@ namespace
         Out.HouseVariants[3] = !Actor.HouseVariantMesh4.IsNull();
         Out.bHouseFloorWhole = !Actor.HouseFloorMesh.IsNull();
         Out.bHouseRoofWhole = !Actor.HouseRoofMesh.IsNull();
+        MedievalVillage::Mesh::ReadModules(Actor.CityWallMesh, Actor.WallMesh, Actor.RoadMesh, Out);
 
         return MedievalVillage::Layout::Sanitize(Out);
     }

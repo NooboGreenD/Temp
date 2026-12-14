@@ -126,7 +126,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "House (whole)", Tooltip = "Optional complete house. Replaces walls, roofs and details. Ground pivot, forward +X, about 400 x 350 x 400 cm."))
     TSoftObjectPtr<UStaticMesh> HouseMesh;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Wall primitive", Tooltip = "Optional replacement for house/tower walls. Default: 100 cm cube."))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Wall primitive", Tooltip = "Optional replacement for house/tower walls; also the city-wall fallback when CityWallMesh is empty. Centered 100 cm primitives retain procedural wall height."))
     TSoftObjectPtr<UStaticMesh> WallMesh;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Roof primitive", Tooltip = "Optional replacement for the two sloped house roof panels. Default: 100 cm cube."))
@@ -159,13 +159,13 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Ground primitive", Tooltip = "Optional ground replacement. Default: 100 cm cube."))
     TSoftObjectPtr<UStaticMesh> GroundMesh;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Road primitive", Tooltip = "Optional road replacement. Default: 100 cm cube."))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Road primitive", Tooltip = "Optional road/platform tile; local +X is repeated using mesh bounds. Width and thickness fit the layout; Landscape conforms each segment."))
     TSoftObjectPtr<UStaticMesh> RoadMesh;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Plaza primitive", Tooltip = "Optional plaza replacement. Default: 100 cm cylinder."))
     TSoftObjectPtr<UStaticMesh> PlazaMesh;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "City wall segment", Tooltip = "City wall; default 100 cm cube."))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "City wall segment", Tooltip = "Repeatable wall module along local +X. Uses native bounds and pivot without stretching; fallback is a 100 cm cube."))
     TSoftObjectPtr<UStaticMesh> CityWallMesh;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "City gate", Tooltip = "City gate; default 100 cm cube."))
@@ -265,7 +265,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout")
     bool bHistoricalLayout = false;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout")
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (Tooltip = "Place district houses along street frontage and face the road; disable to keep procedural plot positions."))
     bool bAlignHousesToStreets = true;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (Tooltip = "Minimum house scale 1; 400 x 350 cm footprint. Disable for legacy miniature scaling."))
@@ -277,7 +277,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (Tooltip = "Editor only; apply deformation before automatic generation. Off by default; use the explicit Apply button for manual control."))
     bool bAutoDeformLandscape = false;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape")
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (Tooltip = "Snap projects height and keeps houses upright; roads conform in both Snap and Conform. Conform also aligns houses to the terrain normal."))
     EVillageLandscapeMode LandscapeMode = EVillageLandscapeMode::None;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (ClampMin = "-10000", ClampMax = "10000", Units = "cm"))

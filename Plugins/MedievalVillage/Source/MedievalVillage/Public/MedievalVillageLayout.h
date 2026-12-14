@@ -138,6 +138,13 @@ namespace MedievalVillage::Layout
         std::array<bool, 4> HouseVariants{};
         bool bHouseFloorWhole = false;
         bool bHouseRoofWhole = false;
+        // Local-space bounds of the effective wall/road meshes; defaults are the 100 cm engine cube.
+        FVector3 CityWallMeshSize{100.0f, 100.0f, 100.0f};
+        FVector3 CityWallMeshCenter;
+        FVector3 RoadMeshSize{100.0f, 100.0f, 100.0f};
+        FVector3 RoadMeshCenter;
+        bool bCityWallMeshCustom = false;
+        bool bRoadMeshCustom = false;
         std::vector<FPath> Streets;
         FPath Stream;
     };
@@ -159,6 +166,14 @@ namespace MedievalVillage::Layout
         bool bSplineGenerated = false;
         FVector3 TerrainNormal{0.0f, 0.0f, 1.0f};
         float SplineOffset = 0.0f;
+        // Explicit visual endpoints survive mesh-pivot compensation and non-uniform mesh scaling.
+        bool bHasSegment = false;
+        FVector3 SegmentA{};
+        FVector3 SegmentB{};
+        float SegmentWidth = 0.0f;
+        float SegmentHeight = 0.0f;
+        bool bTerrainProjected = false;
+        bool bWallModule = false;
     };
 
     inline constexpr float Pi = 3.14159265358979323846f;
@@ -395,6 +410,17 @@ namespace MedievalVillage::Layout
         Settings.DeformationBlendWidth = ClampFloat(Finite(Settings.DeformationBlendWidth, 400.0f), 0.0f, 3000.0f);
         Settings.BuildingPadRadius = ClampFloat(Finite(Settings.BuildingPadRadius, 300.0f), 0.0f, 1500.0f);
         Settings.FlattenHeightOffset = ClampFloat(Finite(Settings.FlattenHeightOffset, 0.0f), -5000.0f, 5000.0f);
+        const auto MeshSize = [](FVector3 Size)
+        {
+            const auto Axis = [](float Value) { return ClampFloat(Finite(Value, 100.0f), 1.0f, 100000.0f); };
+            return FVector3{Axis(Size.X), Axis(Size.Y), Axis(Size.Z)};
+        };
+        const auto MeshCenter = [](FVector3 Center)
+        {
+            return FVector3{ClampFloat(Finite(Center.X, 0.0f), -100000.0f, 100000.0f), ClampFloat(Finite(Center.Y, 0.0f), -100000.0f, 100000.0f), ClampFloat(Finite(Center.Z, 0.0f), -100000.0f, 100000.0f)};
+        };
+        Settings.CityWallMeshSize = MeshSize(Settings.CityWallMeshSize); Settings.CityWallMeshCenter = MeshCenter(Settings.CityWallMeshCenter);
+        Settings.RoadMeshSize = MeshSize(Settings.RoadMeshSize); Settings.RoadMeshCenter = MeshCenter(Settings.RoadMeshCenter);
         for (EDistrictType& Type : Settings.DistrictTypes) if (Type >= EDistrictType::Count) Type = EDistrictType::Auto;
         return Settings;
     }

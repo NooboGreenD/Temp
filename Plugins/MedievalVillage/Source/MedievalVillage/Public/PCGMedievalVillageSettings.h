@@ -135,13 +135,13 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (PCG_Overridable))
     TSoftObjectPtr<UStaticMesh> GroundMesh;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (PCG_Overridable))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (PCG_Overridable, Tooltip = "Road/platform tile along local +X; bounds determine repetition, width and thickness fit the layout."))
     TSoftObjectPtr<UStaticMesh> RoadMesh;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (PCG_Overridable))
     TSoftObjectPtr<UStaticMesh> PlazaMesh;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (PCG_Overridable))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (PCG_Overridable, Tooltip = "Wall module along local +X; repeated using native bounds without stretching."))
     TSoftObjectPtr<UStaticMesh> CityWallMesh;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (PCG_Overridable))
@@ -274,7 +274,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (PCG_Overridable))
     bool HistoricalLayout = false;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (PCG_Overridable))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (PCG_Overridable, Tooltip = "Place district houses along street frontage and face the road."))
     bool AlignHousesToStreets = true;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Layout", meta = (PCG_Overridable, Tooltip = "Minimum house scale 1; 400 x 350 cm footprint. Disable for legacy miniature scaling."))
@@ -283,7 +283,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Environment", meta = (PCG_Overridable))
     bool HideGroundOnLandscape = true;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (PCG_Overridable))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (PCG_Overridable, Tooltip = "Snap keeps houses upright; roads conform in Snap and Conform. Conform also aligns houses to terrain."))
     EVillageLandscapeMode LandscapeMode = EVillageLandscapeMode::None;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (PCG_Overridable, ClampMin = "-10000", ClampMax = "10000", Units = "cm"))
