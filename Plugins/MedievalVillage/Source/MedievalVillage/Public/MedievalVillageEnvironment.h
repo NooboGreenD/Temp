@@ -351,7 +351,9 @@ namespace MedievalVillage::Layout
         for (const FItem& Item : Items)
         {
             if (Item.Role == ERole::Road || Item.Role == ERole::Plaza || Item.Role == ERole::DistrictPlaza || Item.Role == ERole::Landmark || Item.Role == ERole::Chapel || Item.Role == ERole::Civic || Item.Role == ERole::Station) HistoricalItems.push_back(Item);
-            if (HouseObstacle(Item.Role)) Obstacles.push_back(Item);
+            // Marsh houses are on stilts: procedural water is traversable, while an
+            // explicitly supplied stream is still protected by PathBlocked.
+            if (HouseObstacle(Item.Role) && !(S.Format == EFormat::VillageMarsh && Item.Role == ERole::Water)) Obstacles.push_back(Item);
         }
         std::vector<std::size_t> Primaries, Stilts;
         std::map<int, std::vector<std::size_t>> Parts;
@@ -360,7 +362,7 @@ namespace MedievalVillage::Layout
             const FItem& Item = Items[Index];
             if (IsPrimaryHouse(Item.Role) && Item.HouseIndex >= 0) Primaries.push_back(Index);
             if (Item.HouseIndex >= 0) Parts[Item.HouseIndex].push_back(Index);
-            if (Item.Role == ERole::Stilt && Item.HouseIndex < 0) Stilts.push_back(Index);
+            if (Item.Role == ERole::Stilt && Item.HouseIndex < 0 && S.Format == EFormat::VillageMarsh) Stilts.push_back(Index);
         }
         std::vector<FItem> Anchors;
         for (std::size_t Index : Primaries) Anchors.push_back(Items[Index]);
@@ -376,9 +378,11 @@ namespace MedievalVillage::Layout
             FItem Candidate = House;
             Candidate.HouseAnchor = P; Candidate.Yaw = Yaw;
             const float Radius = std::hypot(HouseFront(House), HouseSide(House)) * 0.5f;
+            // Future plots are already known. Snapping onto one would only push the
+            // conflict forward through a grid, even if the current plot is clear.
             for (std::size_t Other = 0; Other < Anchors.size(); ++Other)
             {
-                if (Other == Current || (bDistricts && Other > Current)) continue;
+                if (Other == Current) continue;
                 const FItem& Neighbor = Anchors[Other];
                 const float OtherRadius = std::hypot(HouseFront(Neighbor), HouseSide(Neighbor)) * 0.5f;
                 const bool bGrid = IsLargeCity(S) && IsPristanLarge(S.Format) && House.HouseIndex < HarborGridCount(S.HouseCount) && Neighbor.HouseIndex < HarborGridCount(S.HouseCount);
@@ -419,7 +423,7 @@ namespace MedievalVillage::Layout
                     Item.DistrictType = DistrictTypeFor(S, Item.District);
                 }
             }
-            if (Distance2D(Original, Target) > 0.01f) for (std::size_t Index : Stilts)
+            if (Distance2D(Original, Target) > 0.01f || std::abs(DeltaYaw) > 0.01f) for (std::size_t Index : Stilts)
             {
                 FItem& Item = Items[Index];
                 if (Distance2D(Item.Location, Original) < std::max(HouseFront(Primary), HouseSide(Primary)) * 0.65f)
@@ -505,7 +509,9 @@ namespace MedievalVillage::Layout
                 Anchors[P].HouseAnchor = Best; Anchors[P].Yaw = BestYaw;
                 Move(Primary, Original, Best, BestYaw - Primary.Yaw);
             }
-            else if (bUseRoad && !bBlocked)
+            // Ferry shore plots already face their bank road; rotating them
+            // toward a road endpoint would only twist footprints into neighbours.
+            else if (bUseRoad && !bBlocked && S.Format != EFormat::TownCrossingFerry)
             {
                 const float Facing = Degrees(std::atan2(Road.Closest.Point.Y - Original.Y, Road.Closest.Point.X - Original.X));
                 if (Road.Closest.Distance > 1.0f)
@@ -663,11 +669,13 @@ namespace MedievalVillage::Layout
                 const int Attempts = bDense ? 2 : 3;
                 for (int Attempt = 0; Attempt < Attempts; ++Attempt)
                 {
-                    const float Local[] = {Half, Full, Full + 75.0f, Full + 150.0f, Full + 225.0f};
+                    // Small physical overlaps can fit between the regular distance tiers.
+                    const float Local[] = {Half, Full, Full + 75.0f, Full + 150.0f, Full + 225.0f, 150.0f, 175.0f, 200.0f};
                     const float Medium[] = {225.0f, 250.0f, 275.0f, 325.0f, 350.0f};
-                    const float Far[] = {375.0f, 400.0f, 450.0f, 500.0f, 600.0f};
+                    const float Far[] = {375.0f, 400.0f, 450.0f, 500.0f, 600.0f, 750.0f, 900.0f};
                     const float* Distances = Attempt == 0 ? Local : (Attempt == 1 ? Medium : Far);
-                    for (const FVector3& Direction : Directions) for (int DistanceIndex = 0; DistanceIndex < 5; ++DistanceIndex)
+                    const int DistanceCount = Attempt == 0 ? (MaxPenetration > Gap ? 8 : 5) : (Attempt == 2 && MaxPenetration > Gap && Anchors.size() <= 80 && S.Radius < 5000.0f ? 7 : 5);
+                    for (const FVector3& Direction : Directions) for (int DistanceIndex = 0; DistanceIndex < DistanceCount; ++DistanceIndex)
                     {
                         const float Distance = Distances[DistanceIndex];
                         FVector3 Candidate = Add(House.HouseAnchor, {Direction.X * Distance, Direction.Y * Distance, 0.0f});
@@ -764,7 +772,7 @@ namespace MedievalVillage::Layout
         for (const FItem& Primary : Primaries)
         {
             const int Index = Primary.HouseIndex;
-            Items.erase(std::remove_if(Items.begin(), Items.end(), [Index](const FItem& Item) { return Item.HouseIndex == Index; }), Items.end());
+            Items.erase(std::remove_if(Items.begin(), Items.end(), [Index](const FItem& Item) { return Item.HouseIndex == Index && Item.Role != ERole::Stilt; }), Items.end());
             const float Scale = Primary.Role == ERole::House ? Primary.Scale.X : Primary.Scale.X / 4.0f;
             const FPlot Plot{Primary.HouseAnchor, Primary.Yaw, Scale, Primary.District};
             int Serial = 0;

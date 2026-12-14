@@ -11,9 +11,9 @@ namespace MedievalVillage::Layout
         const float W = S.StreetWidth;
         int Serial = 100000;
 
-        const auto Item = [&](ERole Role, FVector3 P, FVector3 Scale, float Pitch = 0.0f, float Yaw = 0.0f, float Roll = 0.0f)
+        const auto Item = [&](ERole Role, FVector3 P, FVector3 Scale, float Pitch = 0.0f, float Yaw = 0.0f, float Roll = 0.0f, int HouseIndex = -1, const FVector3& HouseAnchor = {})
         {
-            Emit(FItem{Role, P, Scale, Pitch, Yaw, Roll, PointSeed(S.Seed, Serial++), DistrictFor(S, P), -1, {}, 0, EDistrictType::Residential, false});
+            Emit(FItem{Role, P, Scale, Pitch, Yaw, Roll, PointSeed(S.Seed, Serial++), DistrictFor(S, P), HouseIndex, HouseAnchor, 0, EDistrictType::Residential, false});
         };
         const auto Segment = [&](ERole Role, FVector3 A, FVector3 B, float Width, float Height, float ZOffset = 0.0f)
         {
@@ -176,12 +176,12 @@ namespace MedievalVillage::Layout
                 Segment(ERole::VeinRoot, P, Add(P, Polar(Radius, Angle, 0.0f)), 28.0f, 18.0f);
             }
         };
-        const auto StiltHouse = [&](FVector3 P, float Yaw, float Height)
+        const auto StiltHouse = [&](const FPlot& Plot, int HouseIndex, float Height)
         {
             for (int Index = 0; Index < 4; ++Index)
             {
-                const FVector3 Local{(Index & 1) ? 110.0f : -110.0f, (Index & 2) ? 85.0f : -85.0f, Height * 0.5f};
-                Item(ERole::Stilt, Add(P, RotateLocal(Local, Yaw)), {0.28f, 0.28f, Height / 100.0f});
+                const FVector3 Local{((Index & 1) ? 110.0f : -110.0f) * Plot.Scale, ((Index & 2) ? 85.0f : -85.0f) * Plot.Scale, Height * 0.5f};
+                Item(ERole::Stilt, Add({Plot.Center.X, Plot.Center.Y, 0.0f}, RotateLocal(Local, Plot.Yaw)), {0.28f * Plot.Scale, 0.28f * Plot.Scale, Height / 100.0f}, 0.0f, 0.0f, 0.0f, HouseIndex, Plot.Center);
             }
         };
 
@@ -228,7 +228,7 @@ namespace MedievalVillage::Layout
             for (int Index = 0; Index < S.HouseCount; ++Index)
             {
                 const FPlot Plot = JitterPlot(S, PlotFor(S, Index), Index);
-                StiltHouse({Plot.Center.X, Plot.Center.Y, 0.0f}, Plot.Yaw, 140.0f);
+                StiltHouse(Plot, Index, 140.0f);
             }
             if (S.bWater && S.bGround) Item(ERole::Island, {R * 0.92f, -R * 0.82f, 10.0f}, {R * 0.35f / 100.0f, R * 0.28f / 100.0f, 0.20f});
             if (S.bCityLandmarks) { Kiln({R * 0.92f, -R * 0.82f, 10.0f}); Crane({R * 0.72f, R * 0.82f, 0.0f}, 700.0f); }
@@ -405,10 +405,13 @@ namespace MedievalVillage::Layout
                 for (int Index = -1; Index <= 1; ++Index) Segment(ERole::Road, {-0.88f * R, static_cast<float>(Index) * R * 0.35f, 3.0f}, {-0.18f * R, static_cast<float>(Index) * R * 0.35f, 3.0f}, W * 0.75f, 10.0f);
                 Segment(ERole::Road, {-0.58f * R, -0.75f * R, 3.0f}, {-0.58f * R, 0.75f * R, 3.0f}, W * 0.75f, 10.0f);
             }
-            for (int Index = 0; Index < 6; ++Index) Field({-R, (-0.60f + 0.24f * static_cast<float>(Index)) * R, 2.0f}, R * 0.26f, R * 0.15f);
+            const bool bHouseBands = S.HouseCount > 12 && S.HouseCount <= 72;
+            const float FieldX = bHouseBands ? (S.HouseCount > 24 ? -1.25f * R : -1.15f * R) : -R;
+            const float FieldLength = bHouseBands ? (S.HouseCount > 24 ? R * 0.10f : R * 0.18f) : R * 0.26f;
+            for (int Index = 0; Index < 6; ++Index) Field({FieldX, (-0.60f + 0.24f * static_cast<float>(Index)) * R, 2.0f}, FieldLength, R * 0.15f);
             Station({-0.65f * R, -0.92f * R, 0.0f}); Platform({-0.65f * R, -0.92f * R + 115.0f, 30.0f}, R * 0.50f);
-            Roots({0.72f * R, -0.74f * R, 5.0f}, 5, R * 0.18f);
-            if (S.bTrees && S.bDetails) for (int Index = 0; Index < 4; ++Index) Item(ERole::Mushroom, {R * (0.62f + 0.12f * static_cast<float>(Index % 2)), R * (-0.48f + 0.32f * static_cast<float>(Index / 2)), 65.0f}, {0.8f, 0.8f, 1.3f});
+            Roots({1.03f * R, -0.39f * R, 5.0f}, 5, R * 0.18f);
+            if (S.bTrees && S.bDetails) for (int Index = 0; Index < 4; ++Index) Item(ERole::Mushroom, {R * (0.39f + 0.07f * static_cast<float>(Index % 2)), R * ((Index / 2) ? 0.3667f : -0.3667f), 65.0f}, {0.8f, 0.8f, 1.3f});
         }
         else if (F == EFormat::CityOkoCathedral)
         {
