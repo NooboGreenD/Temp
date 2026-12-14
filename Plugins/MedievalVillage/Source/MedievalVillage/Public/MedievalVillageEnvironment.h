@@ -112,12 +112,29 @@ namespace MedievalVillage::Layout
         return Role == ERole::Tree || Role == ERole::Trunk || Role == ERole::Canopy || Role == ERole::Mushroom;
     }
 
+    inline FVector3 RotateItemLocal(const FVector3& P, float Pitch, float Yaw, float Roll)
+    {
+        const float PR = Pitch * Pi / 360.0f, YR = Yaw * Pi / 360.0f, RR = Roll * Pi / 360.0f;
+        const float SP = std::sin(PR), CP = std::cos(PR), SY = std::sin(YR), CY = std::cos(YR), SR = std::sin(RR), CR = std::cos(RR);
+        // Unreal FRotator quaternion order: positive pitch raises +X, positive roll lowers +Y.
+        const float QX = CR * SP * SY - SR * CP * CY, QY = -CR * SP * CY - SR * CP * SY, QZ = CR * CP * SY - SR * SP * CY, QW = CR * CP * CY + SR * SP * SY;
+        const FVector3 Cross{QY * P.Z - QZ * P.Y, QZ * P.X - QX * P.Z, QX * P.Y - QY * P.X};
+        const FVector3 Twice{QY * Cross.Z - QZ * Cross.Y, QZ * Cross.X - QX * Cross.Z, QX * Cross.Y - QY * Cross.X};
+        return {P.X + 2.0f * (QW * Cross.X + Twice.X), P.Y + 2.0f * (QW * Cross.Y + Twice.Y), P.Z + 2.0f * (QW * Cross.Z + Twice.Z)};
+    }
+
     inline bool ItemSegment(const FItem& Item, FVector3& A, FVector3& B)
     {
-        const bool bY = Item.Scale.Y > Item.Scale.X * 1.25f;
+        if (Item.bHasSegment)
+        {
+            A = Item.SegmentA; B = Item.SegmentB;
+            return Distance2D(A, B) >= 0.01f;
+        }
+        const bool bLinearRole = Item.Role == ERole::Road || Item.Role == ERole::Platform || Item.Role == ERole::Rail || Item.Role == ERole::CanalBank || Item.Role == ERole::Water || Item.Role == ERole::Bridge;
+        const bool bY = Item.Role != ERole::CityWall && !Item.bSplineGenerated && Item.Scale.Y > Item.Scale.X * 1.25f;
         const float Length = (bY ? Item.Scale.Y : Item.Scale.X) * 100.0f;
         const float Width = (bY ? Item.Scale.X : Item.Scale.Y) * 100.0f;
-        if (Length < 1.0f || Length < Width * 1.25f) return false;
+        if (Length < 1.0f || (!bLinearRole && Item.Role != ERole::CityWall && Length < Width * 1.25f) || (Item.Role == ERole::Water && !Item.bSplineGenerated && Length < Width * 1.25f)) return false;
         const FVector3 D = Polar(std::cos(Item.Pitch * Pi / 180.0f) * Length * 0.5f, Item.Yaw + (bY ? 90.0f : 0.0f));
         const float Z = std::sin(Item.Pitch * Pi / 180.0f) * Length * 0.5f;
         A = {Item.Location.X - D.X, Item.Location.Y - D.Y, Item.Location.Z - Z};
@@ -125,10 +142,26 @@ namespace MedievalVillage::Layout
         return true;
     }
 
+    inline float ItemWidth(const FItem& Item)
+    {
+        if (Item.bHasSegment) return Item.SegmentWidth;
+        return (Item.Role != ERole::CityWall && !Item.bSplineGenerated && Item.Scale.Y > Item.Scale.X * 1.25f ? Item.Scale.X : Item.Scale.Y) * 100.0f;
+    }
+
+    inline float ItemHeight(const FItem& Item)
+    {
+        return Item.bHasSegment ? Item.SegmentHeight : Item.Scale.Z * 100.0f;
+    }
+
+    inline void SetSegment(FItem& Item, const FVector3& A, const FVector3& B, float Width, float Height)
+    {
+        Item.bHasSegment = true; Item.SegmentA = A; Item.SegmentB = B; Item.SegmentWidth = Width; Item.SegmentHeight = Height;
+    }
+
     inline float DistanceToItem(const FVector3& P, const FItem& Item)
     {
         FVector3 A, B;
-        if (ItemSegment(Item, A, B)) return std::max(0.0f, ClosestSegment(P, A, B).Distance - (Item.Scale.Y > Item.Scale.X * 1.25f ? Item.Scale.X : Item.Scale.Y) * 50.0f);
+        if (ItemSegment(Item, A, B)) return std::max(0.0f, ClosestSegment(P, A, B).Distance - ItemWidth(Item) * 0.5f);
         const float DX = std::abs(P.X - Item.Location.X), DY = std::abs(P.Y - Item.Location.Y);
         if (Item.Role == ERole::Plaza || Item.Role == ERole::DistrictPlaza)
         {
@@ -179,98 +212,270 @@ namespace MedievalVillage::Layout
         return false;
     }
 
+    struct FRoadGeometry
+    {
+        FVector3 A, B;
+        float Width = 0.0f;
+        bool bSpline = false;
+    };
+
+    struct FRoadMatch
+    {
+        FClosest Closest;
+        float Width = 0.0f;
+        bool bSpline = false;
+    };
+
+    inline std::vector<FRoadGeometry> CollectRoads(const FSettings& S, const std::vector<FItem>& Items)
+    {
+        std::vector<FRoadGeometry> Roads;
+        if (!S.bRoads) return Roads;
+        for (const FItem& Item : Items)
+        {
+            if (Item.Role != ERole::Road || Item.bSplineGenerated) continue;
+            FVector3 A, B;
+            if (ItemSegment(Item, A, B)) Roads.push_back({A, B, ItemWidth(Item), false});
+        }
+        if (HasStreets(S)) for (const FPath& Path : S.Streets)
+        {
+            if (!ValidPath(Path)) continue;
+            const std::size_t Count = Path.bClosed ? Path.Points.size() : Path.Points.size() - 1;
+            for (std::size_t Index = 0; Index < Count; ++Index)
+            {
+                const FVector3& A = Path.Points[Index]; const FVector3& B = Path.Points[(Index + 1) % Path.Points.size()];
+                if (Distance2D(A, B) > 1.0f) Roads.push_back({A, B, S.StreetWidth, true});
+            }
+        }
+        return Roads;
+    }
+
+    inline bool PreferRoad(const FSettings& S, const FRoadGeometry& Road, const FVector3& P, int HouseIndex)
+    {
+        if (IsLargeCity(S) && IsPristanLarge(S.Format) && HouseIndex >= 0 && HouseIndex < HarborGridCount(S.HouseCount) && InHarborGrid(S.Radius, P))
+            return std::abs(Road.B.X - Road.A.X) <= Distance2D(Road.A, Road.B) * 0.01f;
+        if (S.Format == EFormat::CityConcentric || (IsLargeCity(S) && (IsWaltLarge(S.Format) || (IsPristanLarge(S.Format) && HouseIndex >= HarborGridCount(S.HouseCount)))))
+        {
+            const FVector3 Center = IsPristanLarge(S.Format) ? HarborCenter(S.Radius) : FVector3{};
+            const FVector3 Mid = Lerp(Road.A, Road.B, 0.5f);
+            const float RX = Mid.X - Center.X, RY = Mid.Y - Center.Y, Radius = std::sqrt(RX * RX + RY * RY);
+            const float Length = Distance2D(Road.A, Road.B);
+            if (Radius > 1.0f && Length > 1.0f) return std::abs((RX * (Road.B.X - Road.A.X) + RY * (Road.B.Y - Road.A.Y)) / (Radius * Length)) < 0.45f;
+        }
+        return false;
+    }
+
+    inline FRoadMatch ClosestRoad(const FSettings& S, const std::vector<FRoadGeometry>& Roads, const FVector3& P, int HouseIndex)
+    {
+        FRoadMatch Result, Preferred;
+        for (const FRoadGeometry& Road : Roads)
+        {
+            const FClosest Candidate = ClosestSegment(P, Road.A, Road.B);
+            if (Candidate.Distance < Result.Closest.Distance) Result = {Candidate, Road.Width, Road.bSpline};
+            if (PreferRoad(S, Road, P, HouseIndex) && Candidate.Distance < Preferred.Closest.Distance) Preferred = {Candidate, Road.Width, Road.bSpline};
+        }
+        const float Reach = std::max(900.0f, std::min(S.Radius * 0.20f, 10000.0f));
+        if (Preferred.Closest.Segment >= 0 && Preferred.Closest.Distance <= Reach) return Preferred;
+        return Result;
+    }
+
+    inline bool RoadsBlocked(const std::vector<FRoadGeometry>& Roads, const FVector3& P, float Clearance)
+    {
+        for (const FRoadGeometry& Road : Roads)
+        {
+            if (Road.bSpline) continue; // Spline clearance is handled by PathBlocked, including streams.
+            if (ClosestSegment(P, Road.A, Road.B).Distance < Road.Width * 0.5f + Clearance) return true;
+        }
+        return false;
+    }
+
+    inline bool HouseObstacle(ERole Role)
+    {
+        return Role == ERole::Plaza || Role == ERole::DistrictPlaza || Role == ERole::Landmark || Role == ERole::Chapel || Role == ERole::Civic || Role == ERole::Station || Role == ERole::CityWall || Role == ERole::CityGate || Role == ERole::CityTower || Role == ERole::Water || Role == ERole::CanalBank;
+    }
+
+    inline bool LayoutBlocked(const std::vector<FItem>& Obstacles, const FVector3& P, float Clearance)
+    {
+        for (const FItem& Item : Obstacles) if (DistanceToItem(P, Item) < Clearance) return true;
+        return false;
+    }
+
+    inline bool DistrictPlacement(const FSettings& S)
+    {
+        return S.bRoads && S.bAlignHousesToStreets && S.Format != EFormat::VillageRing && (S.DistrictCount > 0 || IsTown(S.Format) || IsCity(S.Format));
+    }
+
+    inline float HouseFront(const FItem& Primary)
+    {
+        return Primary.Role == ERole::House ? Primary.Scale.X * 400.0f : Primary.Scale.X * 100.0f;
+    }
+
+    inline float HouseSide(const FItem& Primary)
+    {
+        return Primary.Role == ERole::House ? Primary.Scale.Y * 350.0f : Primary.Scale.Y * 100.0f;
+    }
+
     inline void RelocateHouses(const FSettings& S, std::vector<FItem>& Items)
     {
-        if (!HasStreets(S) && !HasStream(S) && !S.bHistoricalLayout) return;
-        std::vector<FItem> HistoricalItems;
-        if (S.bHistoricalLayout) for (const FItem& Item : Items)
+        const bool bDistricts = DistrictPlacement(S);
+        if (!HasStreets(S) && !HasStream(S) && !S.bHistoricalLayout && !bDistricts) return;
+        const std::vector<FRoadGeometry> Roads = CollectRoads(S, Items);
+        std::vector<FItem> HistoricalItems, Obstacles;
+        for (const FItem& Item : Items)
         {
             if (Item.Role == ERole::Road || Item.Role == ERole::Plaza || Item.Role == ERole::DistrictPlaza || Item.Role == ERole::Landmark || Item.Role == ERole::Chapel || Item.Role == ERole::Civic || Item.Role == ERole::Station) HistoricalItems.push_back(Item);
+            if (bDistricts && HouseObstacle(Item.Role)) Obstacles.push_back(Item);
         }
-        std::vector<std::size_t> Primaries;
-        for (std::size_t Index = 0; Index < Items.size(); ++Index) if (IsPrimaryHouse(Items[Index].Role) && Items[Index].HouseIndex >= 0) Primaries.push_back(Index);
+        std::vector<std::size_t> Primaries, Stilts;
+        std::map<int, std::vector<std::size_t>> Parts;
+        for (std::size_t Index = 0; Index < Items.size(); ++Index)
+        {
+            const FItem& Item = Items[Index];
+            if (IsPrimaryHouse(Item.Role) && Item.HouseIndex >= 0) Primaries.push_back(Index);
+            if (Item.HouseIndex >= 0) Parts[Item.HouseIndex].push_back(Index);
+            if (Item.Role == ERole::Stilt && Item.HouseIndex < 0) Stilts.push_back(Index);
+        }
         std::vector<FVector3> Anchors;
-        for (std::size_t Index : Primaries) Anchors.push_back(Items[Index].HouseAnchor);
+        std::vector<float> Footprints;
+        for (std::size_t Index : Primaries)
+        {
+            Anchors.push_back(Items[Index].HouseAnchor);
+            Footprints.push_back(std::max(HouseFront(Items[Index]), HouseSide(Items[Index])));
+        }
+        const auto Blocked = [&](const FVector3& P, float Clearance)
+        {
+            if (PathBlocked(S, P, Clearance)) return true;
+            if (S.bHistoricalLayout && HistoricalBlocked(S, HistoricalItems, P, Clearance)) return true;
+            if (bDistricts && (RoadsBlocked(Roads, P, Clearance) || LayoutBlocked(Obstacles, P, Clearance))) return true;
+            return false;
+        };
+        const auto Occupied = [&](std::size_t Current, const FVector3& P, float Footprint)
+        {
+            for (std::size_t Other = 0; Other < Anchors.size(); ++Other)
+            {
+                if (Other == Current || (bDistricts && Other > Current)) continue;
+                if (Distance2D(P, Anchors[Other]) < (Footprint + Footprints[Other]) * 0.5f + 50.0f) return true;
+            }
+            return false;
+        };
+        const auto Move = [&](const FItem& Primary, const FVector3& Original, const FVector3& Target, float DeltaYaw)
+        {
+            const auto Found = Parts.find(Primary.HouseIndex);
+            if (Found == Parts.end()) return;
+            const int OriginalDistrict = DistrictFor(S, Original);
+            for (std::size_t Index : Found->second)
+            {
+                FItem& Item = Items[Index];
+                Item.Location = Add(Target, RotateLocal(Subtract(Item.Location, Original), DeltaYaw));
+                Item.HouseAnchor = Target;
+                Item.Yaw += DeltaYaw;
+                if (Distance2D(Original, Target) > 0.01f && (OriginalDistrict == Primary.District || !bDistricts))
+                {
+                    Item.District = DistrictFor(S, Target);
+                    Item.DistrictType = DistrictTypeFor(S, Item.District);
+                }
+            }
+            if (Distance2D(Original, Target) > 0.01f) for (std::size_t Index : Stilts)
+            {
+                FItem& Item = Items[Index];
+                if (Distance2D(Item.Location, Original) < std::max(HouseFront(Primary), HouseSide(Primary)) * 0.65f)
+                {
+                    Item.Location = Add(Target, RotateLocal(Subtract(Item.Location, Original), DeltaYaw));
+                    Item.Yaw += DeltaYaw;
+                }
+            }
+        };
         for (std::size_t P = 0; P < Primaries.size(); ++P)
         {
-            const FItem& Primary = Items[Primaries[P]];
+            const FItem Primary = Items[Primaries[P]];
             const FVector3 Original = Primary.HouseAnchor;
-            const float Footprint = std::max(Primary.Scale.X, Primary.Scale.Y) * (Primary.Role == ERole::House ? 400.0f : 100.0f);
+            const float Footprint = std::max(HouseFront(Primary), HouseSide(Primary));
             const float Clearance = Footprint * 0.5f + S.HousePathClearance;
-            const bool bBlocked = PathBlocked(S, Original, Clearance) || HistoricalBlocked(S, HistoricalItems, Original, Clearance);
-            const FClosest Street = ClosestStreet(S, Original);
+            const bool bBlocked = Blocked(Original, Clearance);
+            const FRoadMatch Road = ClosestRoad(S, Roads, Original, Primary.HouseIndex);
             const FClosest Stream = HasStream(S) ? ClosestPath(Original, S.Stream) : FClosest{};
-            const FClosest Procedural = S.bHistoricalLayout ? ClosestProceduralRoad(HistoricalItems, Original) : FClosest{};
-            const FClosest Closest = Street.Distance < Stream.Distance ? (Street.Distance < Procedural.Distance ? Street : Procedural) : (Stream.Distance < Procedural.Distance ? Stream : Procedural);
-            if (!bBlocked)
-            {
-                if (S.bHistoricalLayout && S.bAlignHousesToStreets && Procedural.Distance < S.StreetWidth * 0.5f + 1200.0f)
-                {
-                    const float Facing = Degrees(std::atan2(Procedural.Point.Y - Original.Y, Procedural.Point.X - Original.X));
-                    const float DeltaYaw = Facing - Primary.Yaw;
-                    for (FItem& Item : Items) if (Item.HouseIndex == Primary.HouseIndex)
-                    {
-                        Item.Location = Add(Original, RotateLocal(Subtract(Item.Location, Original), DeltaYaw));
-                        Item.Yaw += DeltaYaw;
-                    }
-                }
-                continue;
-            }
-            const float BaseAngle = Degrees(std::atan2(Closest.Direction.Y, Closest.Direction.X));
+            const float Reach = bDistricts ? std::max(900.0f, std::min(S.Radius * 0.20f, 10000.0f)) : S.StreetWidth * 0.5f + 1200.0f;
+            const bool bUseRoad = S.bAlignHousesToStreets && (bDistricts || S.bHistoricalLayout || HasStreets(S)) && Road.Closest.Segment >= 0 && Road.Closest.Distance <= Reach;
             FVector3 Best = Original;
             float BestScore = std::numeric_limits<float>::max();
-            for (int Ring = 1; Ring <= 12; ++Ring)
+            float BestYaw = Primary.Yaw;
+            const int OriginalDistrict = DistrictFor(S, Original);
+            const auto DistrictMatches = [&](const FVector3& Pnt)
             {
-                const float Distance = Clearance + static_cast<float>(Ring) * std::max(120.0f, Footprint * 0.35f);
-                for (int AngleIndex = 0; AngleIndex < 16; ++AngleIndex)
+                if (S.Format == EFormat::TownCrossingFerry && std::abs(Pnt.X) > S.Radius * 0.39f) return false;
+                if (IsLargeCity(S) && IsPristanLarge(S.Format) && Primary.HouseIndex >= HarborGridCount(S.HouseCount))
                 {
-                    const float Angle = BaseAngle + 90.0f + static_cast<float>(AngleIndex) * 22.5f;
-                    const FVector3 Offset = Polar(Distance, Angle);
-                    const FVector3 Candidate{Original.X + Offset.X, Original.Y + Offset.Y, Original.Z};
-                    if (PathBlocked(S, Candidate, Clearance) || HistoricalBlocked(S, HistoricalItems, Candidate, Clearance)) continue;
-                    bool bOccupied = false;
-                    for (std::size_t Other = 0; Other < Anchors.size(); ++Other)
+                    const FVector3 C = HarborCenter(S.Radius);
+                    const float Radius = Distance2D(Pnt, C), Angle = Degrees(std::atan2(Pnt.Y - C.Y, Pnt.X - C.X));
+                    const float Margin = HarborMargin(S.Radius, Radius / S.Radius, 37.5f, S.StreetWidth);
+                    if (Angle < -105.0f + Margin || Angle > 105.0f - Margin) return false;
+                    for (int Boundary = 1; Boundary < HarborSectorCount; ++Boundary) if (std::abs(Angle - HarborEdges[Boundary]) < Margin) return false;
+                }
+                return !bDistricts || OriginalDistrict != Primary.District || DistrictFor(S, Pnt) == Primary.District;
+            };
+            if (bUseRoad)
+            {
+                const float Setback = Road.Width * 0.5f + HouseFront(Primary) * 0.5f + S.HousePathClearance + 5.0f;
+                const FVector3 Normal{-Road.Closest.Direction.Y, Road.Closest.Direction.X, 0.0f};
+                const float SideValue = (Original.X - Road.Closest.Point.X) * Normal.X + (Original.Y - Road.Closest.Point.Y) * Normal.Y;
+                const FVector3 Facing = Polar(1.0f, Primary.Yaw);
+                const float PreferredSide = std::abs(SideValue) > 1.0f ? (SideValue > 0.0f ? 1.0f : -1.0f) : (Facing.X * Normal.X + Facing.Y * Normal.Y > 0.0f ? -1.0f : 1.0f);
+                const float Spacing = std::max(320.0f, HouseSide(Primary) + 70.0f);
+                for (int Shift = 0; Shift <= 6; ++Shift)
+                {
+                    const float Along = static_cast<float>((Shift + 1) / 2) * Spacing * (Shift % 2 ? -1.0f : 1.0f);
+                    for (int SideIndex = 0; SideIndex < 2; ++SideIndex)
                     {
-                        if (Other != P && Distance2D(Candidate, Anchors[Other]) < Footprint + 60.0f) { bOccupied = true; break; }
+                        const float Side = SideIndex == 0 ? PreferredSide : -PreferredSide;
+                        FVector3 Candidate = Add(Road.Closest.Point, {Normal.X * Side * Setback + Road.Closest.Direction.X * Along, Normal.Y * Side * Setback + Road.Closest.Direction.Y * Along, 0.0f});
+                        Candidate.Z = Original.Z;
+                        if (Distance2D(Candidate, Original) > Reach + Spacing || !DistrictMatches(Candidate) || Blocked(Candidate, Clearance) || Occupied(P, Candidate, Footprint)) continue;
+                        const float Score = Distance2D(Candidate, Original) + static_cast<float>(SideIndex) * 20.0f + std::abs(Along) * 0.05f;
+                        if (Score < BestScore)
+                        {
+                            Best = Candidate; BestScore = Score;
+                            BestYaw = Degrees(std::atan2(-Normal.Y * Side, -Normal.X * Side));
+                        }
                     }
-                    if (bOccupied) continue;
-                    const float Score = Distance2D(Candidate, Original);
-                    if (Score < BestScore) { BestScore = Score; Best = Candidate; }
+                    if (BestScore < std::numeric_limits<float>::max()) break;
                 }
-                if (BestScore < std::numeric_limits<float>::max()) break;
-            }
-            if (BestScore == std::numeric_limits<float>::max()) continue;
-            Anchors[P] = Best;
-            float DeltaYaw = 0.0f;
-            if (S.bAlignHousesToStreets && (HasStreets(S) || S.bHistoricalLayout))
-            {
-                const FClosest SplineRoad = ClosestStreet(S, Best);
-                const FClosest ProceduralRoad = S.bHistoricalLayout ? ClosestProceduralRoad(HistoricalItems, Best) : FClosest{};
-                const FClosest Road = SplineRoad.Distance < ProceduralRoad.Distance ? SplineRoad : ProceduralRoad;
-                if (Road.Distance < S.StreetWidth * 0.5f + 1200.0f)
+                if (BestScore < std::numeric_limits<float>::max() && !bBlocked && std::abs(Road.Closest.Distance - Setback) < 25.0f && !Occupied(P, Original, Footprint))
                 {
-                    const float Facing = Degrees(std::atan2(Road.Point.Y - Best.Y, Road.Point.X - Best.X));
-                    DeltaYaw = Facing - Primary.Yaw;
+                    Best = Original; BestYaw = Degrees(std::atan2(Road.Closest.Point.Y - Original.Y, Road.Closest.Point.X - Original.X));
                 }
             }
-            for (FItem& Item : Items)
+            if (BestScore == std::numeric_limits<float>::max() && bBlocked)
             {
-                if (Item.HouseIndex == Primary.HouseIndex)
+                const FClosest Closest = Stream.Distance < Road.Closest.Distance ? Stream : Road.Closest;
                 {
-                    const FVector3 Local = Subtract(Item.Location, Original);
-                    const FVector3 Rotated = RotateLocal(Local, DeltaYaw);
-                    Item.Location = Add(Best, Rotated);
-                    Item.HouseAnchor = Best;
-                    Item.District = DistrictFor(S, Best);
-                    Item.DistrictType = DistrictTypeFor(S, Item.District);
-                    Item.Yaw += DeltaYaw;
+                    const float BaseAngle = Degrees(std::atan2(Closest.Direction.Y, Closest.Direction.X));
+                    for (int Ring = 1; Ring <= 12 && BestScore == std::numeric_limits<float>::max(); ++Ring)
+                    {
+                        const float Distance = Clearance + static_cast<float>(Ring) * std::max(120.0f, Footprint * 0.35f);
+                        for (int AngleIndex = 0; AngleIndex < 16; ++AngleIndex)
+                        {
+                            const FVector3 Offset = Polar(Distance, BaseAngle + 90.0f + static_cast<float>(AngleIndex) * 22.5f);
+                            const FVector3 Candidate{Original.X + Offset.X, Original.Y + Offset.Y, Original.Z};
+                            if (!DistrictMatches(Candidate) || Blocked(Candidate, Clearance) || Occupied(P, Candidate, Footprint)) continue;
+                            const float Score = Distance2D(Candidate, Original);
+                            if (Score < BestScore) { BestScore = Score; Best = Candidate; }
+                        }
+                    }
+                    if (BestScore < std::numeric_limits<float>::max() && S.bAlignHousesToStreets)
+                    {
+                        const FRoadMatch NewRoad = ClosestRoad(S, Roads, Best, Primary.HouseIndex);
+                        if (NewRoad.Closest.Segment >= 0 && NewRoad.Closest.Distance <= Reach) BestYaw = Degrees(std::atan2(NewRoad.Closest.Point.Y - Best.Y, NewRoad.Closest.Point.X - Best.X));
+                    }
                 }
-                else if (Item.Role == ERole::Stilt && Item.HouseIndex < 0 && Distance2D(Item.Location, Original) < Footprint * 0.65f)
-                {
-                    const FVector3 Local = Subtract(Item.Location, Original);
-                    Item.Location = Add(Best, RotateLocal(Local, DeltaYaw));
-                    Item.Yaw += DeltaYaw;
-                }
+            }
+            if (BestScore < std::numeric_limits<float>::max())
+            {
+                Anchors[P] = Best;
+                Move(Primary, Original, Best, BestYaw - Primary.Yaw);
+            }
+            else if (bUseRoad && !bBlocked)
+            {
+                const float Facing = Degrees(std::atan2(Road.Closest.Point.Y - Original.Y, Road.Closest.Point.X - Original.X));
+                if (Road.Closest.Distance > 1.0f) Move(Primary, Original, Original, Facing - Primary.Yaw);
             }
         }
     }
@@ -392,6 +597,7 @@ namespace MedievalVillage::Layout
         FItem Item{Role, {Center.X, Center.Y, Center.Z + ZOffset}, {Length / 100.0f, Width / 100.0f, Height / 100.0f}, Degrees(std::atan2(DZ, Horizontal)), Degrees(std::atan2(DY, DX)), 0.0f, PointSeed(S.Seed, Serial), DistrictFor(S, Center), -1, {}, 0, EDistrictType::Residential, false};
         Item.bSplineGenerated = true;
         Item.SplineOffset = ZOffset;
+        SetSegment(Item, A, B, Width, Height);
         return Item;
     }
 
@@ -476,27 +682,111 @@ namespace MedievalVillage::Layout
         }
     }
 
+    inline FVector3 MeshOffset(const FSettings& S, const FItem& Item)
+    {
+        if ((Item.Role == ERole::Road || Item.Role == ERole::Platform) && S.bRoadMeshCustom)
+            return {S.RoadMeshCenter.X * Item.Scale.X, S.RoadMeshCenter.Y * Item.Scale.Y, S.RoadMeshCenter.Z * Item.Scale.Z};
+        if (Item.Role == ERole::CityWall && S.bCityWallMeshCustom)
+            return {S.CityWallMeshCenter.X * Item.Scale.X, S.CityWallMeshCenter.Y * Item.Scale.Y, S.CityWallMeshCenter.Z * Item.Scale.Z};
+        return {};
+    }
+
+    inline void PlaceSegmentPivot(const FSettings& S, FItem& Item, const FVector3& Center)
+    {
+        const FVector3 Offset = RotateItemLocal(MeshOffset(S, Item), Item.Pitch, Item.Yaw, Item.Roll);
+        Item.Location = Subtract(Center, Offset);
+    }
+
+    inline FItem SegmentItem(const FSettings& S, const FItem& Base, const FVector3& A, const FVector3& B, float Width, float Height, int Part)
+    {
+        FItem Item = Base;
+        const float DX = B.X - A.X, DY = B.Y - A.Y, DZ = B.Z - A.Z;
+        const float Horizontal = Distance2D(A, B);
+        const float Length = std::sqrt(DX * DX + DY * DY + DZ * DZ);
+        Item.Pitch = Degrees(std::atan2(DZ, Horizontal));
+        Item.Yaw = Degrees(std::atan2(DY, DX));
+        const bool bRoadMesh = (Item.Role == ERole::Road || Item.Role == ERole::Platform) && S.bRoadMeshCustom;
+        Item.Scale = bRoadMesh ? FVector3{Length / S.RoadMeshSize.X, Width / S.RoadMeshSize.Y, Height / S.RoadMeshSize.Z} : FVector3{Length / 100.0f, Width / 100.0f, Height / 100.0f};
+        if (Part > 0) Item.Seed = PointSeed(Base.Seed, Part);
+        SetSegment(Item, A, B, Width, Height);
+        FVector3 Center = Lerp(A, B, 0.5f);
+        if (Item.bSplineGenerated) Center.Z += Item.SplineOffset;
+        PlaceSegmentPivot(S, Item, Center);
+        return Item;
+    }
+
+    inline float TerrainSegmentStep(const FSettings& S)
+    {
+        return std::min(150.0f, std::min(S.SplineSampleStep, S.LandscapeSampleStep));
+    }
+
     inline void SplitTerrainSegments(const FSettings& S, std::vector<FItem>& Items)
     {
-        if (S.LandscapeMode == ELandscapeMode::None) return;
+        const bool bTerrain = S.LandscapeMode != ELandscapeMode::None;
+        if (!bTerrain && !S.bRoadMeshCustom) return;
         std::vector<FItem> Out;
         Out.reserve(Items.size());
         for (const FItem& Item : Items)
         {
-            if (Item.bSplineGenerated || (Item.Role != ERole::Road && Item.Role != ERole::Rail && Item.Role != ERole::CanalBank)) { Out.push_back(Item); continue; }
+            const bool bRoad = Item.Role == ERole::Road || Item.Role == ERole::Platform;
+            const bool bRoadMesh = bRoad && S.bRoadMeshCustom;
+            if ((!bRoadMesh && !bTerrain) || (Item.Role != ERole::Road && Item.Role != ERole::Platform && Item.Role != ERole::Rail && Item.Role != ERole::CanalBank)) { Out.push_back(Item); continue; }
             FVector3 A, B;
             if (!ItemSegment(Item, A, B)) { Out.push_back(Item); continue; }
-            const float Length = Distance2D(A, B);
-            if (Length <= S.SplineSampleStep * 1.5f) { Out.push_back(Item); continue; }
-            const int Parts = ClampInt(static_cast<int>(std::ceil(Length / S.SplineSampleStep)), 1, 2048);
-            const float Width = (Item.Scale.Y > Item.Scale.X * 1.25f ? Item.Scale.X : Item.Scale.Y) * 100.0f;
+            const float Length = Distance2D(A, B), Width = ItemWidth(Item), Height = ItemHeight(Item);
+            if (Length < 1.0f || Width <= 0.0f || Height <= 0.0f) { Out.push_back(Item); continue; }
+            const float Step = bRoadMesh ? S.RoadMeshSize.X : TerrainSegmentStep(S);
+            if (!bRoadMesh && !bTerrain) { Out.push_back(Item); continue; }
+            if (Length <= Step + 0.01f && !bRoadMesh && Item.bHasSegment) { Out.push_back(Item); continue; }
+            if (Length <= Step + 0.01f && !bRoadMesh && !Item.bHasSegment && Item.Role != ERole::Road && Item.Role != ERole::Platform) { Out.push_back(Item); continue; }
+            const int Parts = ClampInt(static_cast<int>(std::ceil(Length / Step)), 1, bRoadMesh ? 200000 : 16384);
+            if (Parts == 1 && !bRoadMesh && Item.bHasSegment) { Out.push_back(Item); continue; }
             for (int Part = 0; Part < Parts; ++Part)
             {
-                FItem Segment = PathItem(S, Item.Role, Lerp(A, B, static_cast<float>(Part) / static_cast<float>(Parts)), Lerp(A, B, static_cast<float>(Part + 1) / static_cast<float>(Parts)), Width, Item.Scale.Z * 100.0f, Item.Seed + Part);
-                Segment.District = Item.District;
-                Segment.Roll = Item.Roll;
-                Segment.bSplineGenerated = false;
-                Out.push_back(Segment);
+                const float Start = bRoadMesh ? std::min(static_cast<float>(Part) * Step, Length) : Length * static_cast<float>(Part) / static_cast<float>(Parts);
+                const float End = bRoadMesh ? std::min(static_cast<float>(Part + 1) * Step, Length) : Length * static_cast<float>(Part + 1) / static_cast<float>(Parts);
+                if (End - Start < 0.01f) continue;
+                Out.push_back(SegmentItem(S, Item, Lerp(A, B, Start / Length), Lerp(A, B, End / Length), Width, Height, Part));
+            }
+        }
+        Items.swap(Out);
+    }
+
+    inline void RepeatCityWalls(const FSettings& S, std::vector<FItem>& Items)
+    {
+        std::vector<FItem> Out;
+        Out.reserve(Items.size());
+        for (const FItem& Item : Items)
+        {
+            if (Item.Role != ERole::CityWall) { Out.push_back(Item); continue; }
+            FVector3 A, B;
+            if (!ItemSegment(Item, A, B) || Item.bWallModule) { Out.push_back(Item); continue; }
+            const float Horizontal = Distance2D(A, B), Length = std::sqrt(Horizontal * Horizontal + (B.Z - A.Z) * (B.Z - A.Z)), Module = S.CityWallMeshSize.X;
+            if (Length < 1.0f) continue;
+            int Parts = ClampInt(static_cast<int>(std::ceil(Length / Module)), 1, 200000);
+            if (Length < Module) Parts = 1;
+            const float Used = static_cast<float>(Parts) * Module;
+            const float Spacing = Parts > 1 && Used > Length ? (Length - Module) / static_cast<float>(Parts - 1) : Module;
+            const float Start = Parts == 1 ? (Length - Module) * 0.5f : (Used > Length ? 0.0f : (Length - Used) * 0.5f);
+            const FVector3 Direction{(B.X - A.X) / Horizontal, (B.Y - A.Y) / Horizontal, 0.0f};
+            const float Base = Item.Location.Z - Item.Scale.Z * 50.0f;
+            const float Width = ItemWidth(Item), Height = ItemHeight(Item);
+            for (int Part = 0; Part < Parts; ++Part)
+            {
+                FItem ModuleItem = Item;
+                ModuleItem.bWallModule = true;
+                const float Center = Start + Module * 0.5f + static_cast<float>(Part) * Spacing;
+                const FVector3 P = Lerp(A, B, (Center - Module * 0.5f) / Length), Q = Lerp(A, B, (Center + Module * 0.5f) / Length);
+                const FVector3 Mid = Lerp(P, Q, 0.5f);
+                ModuleItem.Scale = S.bCityWallMeshCustom ? FVector3{1.0f, 1.0f, 1.0f} : FVector3{1.0f, Width / 100.0f, Height / 100.0f};
+                ModuleItem.Yaw = Degrees(std::atan2(Direction.Y, Direction.X));
+                ModuleItem.Pitch = Degrees(std::atan2(B.Z - A.Z, Horizontal));
+                if (Part > 0) ModuleItem.Seed = PointSeed(Item.Seed, Part);
+                const float VisualHeight = S.bCityWallMeshCustom ? S.CityWallMeshSize.Z : Height;
+                const FVector3 VisualCenter{Mid.X, Mid.Y, Base + VisualHeight * 0.5f + (Mid.Z - (A.Z + B.Z) * 0.5f)};
+                SetSegment(ModuleItem, {P.X, P.Y, VisualCenter.Z - (Q.Z - P.Z) * 0.5f}, {Q.X, Q.Y, VisualCenter.Z + (Q.Z - P.Z) * 0.5f}, S.bCityWallMeshCustom ? S.CityWallMeshSize.Y : Width, VisualHeight);
+                PlaceSegmentPivot(S, ModuleItem, VisualCenter);
+                Out.push_back(ModuleItem);
             }
         }
         Items.swap(Out);
@@ -518,16 +808,18 @@ namespace MedievalVillage::Layout
         RelocateTrees(S, Items);
         AppendSplines(S, Items);
         SplitTerrainSegments(S, Items);
+        RepeatCityWalls(S, Items);
         for (FItem& Item : Items) if (Item.bSplineGenerated) Item.DistrictType = DistrictTypeFor(S, Item.District);
     }
 
     inline bool IsTerrainSegment(ERole Role)
     {
-        return Role == ERole::Road || Role == ERole::Rail || Role == ERole::CanalBank || Role == ERole::Water || Role == ERole::Bridge;
+        return Role == ERole::Road || Role == ERole::Platform || Role == ERole::Rail || Role == ERole::CanalBank || Role == ERole::Water || Role == ERole::Bridge;
     }
 
     inline void NormalizeSegment(FItem& Item)
     {
+        if (Item.bHasSegment || Item.bSplineGenerated || Item.Role == ERole::CityWall) return;
         if (Item.Scale.Y > Item.Scale.X * 1.25f)
         {
             const float X = Item.Scale.X;
@@ -535,6 +827,11 @@ namespace MedievalVillage::Layout
             Item.Scale.Y = X;
             Item.Yaw += 90.0f;
         }
+    }
+
+    inline bool RoadSurface(ERole Role)
+    {
+        return Role == ERole::Road || Role == ERole::Platform || Role == ERole::Rail || Role == ERole::CanalBank;
     }
 
     // Samples are in layout-local coordinates; they return terrain height relative to the layout origin.
@@ -546,55 +843,144 @@ namespace MedievalVillage::Layout
         const auto SampleCached = [&](float X, float Y, float& Z)
         {
             if (!std::isfinite(X) || !std::isfinite(Y)) return false;
-            const auto Key = std::make_pair(X, Y);
+            // Adjacent segment endpoints can differ by a few float ULPs after rotation.
+            const float QX = std::round(X * 20.0f) / 20.0f, QY = std::round(Y * 20.0f) / 20.0f;
+            const auto Key = std::make_pair(QX, QY);
             const auto Found = Heights.find(Key);
             if (Found != Heights.end()) { Z = Found->second.second; return Found->second.first; }
-            const bool bFound = Sample(X, Y, Z);
+            const bool bFound = Sample(QX, QY, Z);
             Heights.emplace(Key, std::make_pair(bFound, Z));
             return bFound;
         };
         const auto Height = [&](const FVector3& P, float& Z) { return SampleCached(P.X, P.Y, Z); };
-        for (FItem& Item : Items)
+        const auto CrossSlope = [&](const FVector3& P, const FVector3& Normal, float HalfWidth, float& Slope)
         {
+            if (HalfWidth < 1.0f) return false;
+            float Left = 0.0f, Right = 0.0f;
+            const FVector3 A{P.X - Normal.X * HalfWidth, P.Y - Normal.Y * HalfWidth, 0.0f}, B{P.X + Normal.X * HalfWidth, P.Y + Normal.Y * HalfWidth, 0.0f};
+            if (!Height(A, Left) || !Height(B, Right)) return false;
+            Slope = (Right - Left) / (2.0f * HalfWidth);
+            return true;
+        };
+        std::vector<FItem> Expanded;
+        Expanded.reserve(Items.size());
+        const auto Subdivide = [&](const auto& Self, const FItem& Base, const FVector3& A, const FVector3& B, int Depth, int& Serial) -> void
+        {
+            const float Horizontal = Distance2D(A, B), Width = ItemWidth(Base), HeightValue = ItemHeight(Base);
+            const FVector3 Mid = Lerp(A, B, 0.5f);
+            const float Minimum = std::max(25.0f, std::min(50.0f, S.LandscapeSampleStep));
+            bool bSplit = false;
+            if (Depth < 10 && Horizontal > Minimum * 2.0f)
+            {
+                float HA = 0.0f, HB = 0.0f, HM = 0.0f;
+                if (Height(A, HA) && Height(B, HB) && Height(Mid, HM) && std::abs(HM - (HA + HB) * 0.5f) > 5.0f) bSplit = true;
+                if (!bSplit && Width > 2.0f && Horizontal > 1.0f)
+                {
+                    const FVector3 Normal{-(B.Y - A.Y) / Horizontal, (B.X - A.X) / Horizontal, 0.0f};
+                    const float Half = Width * 0.5f;
+                    for (int Side = -1; Side <= 1; Side += 2)
+                    {
+                        const FVector3 EA{A.X + Normal.X * Half * static_cast<float>(Side), A.Y + Normal.Y * Half * static_cast<float>(Side), 0.0f};
+                        const FVector3 EB{B.X + Normal.X * Half * static_cast<float>(Side), B.Y + Normal.Y * Half * static_cast<float>(Side), 0.0f};
+                        const FVector3 EM{Mid.X + Normal.X * Half * static_cast<float>(Side), Mid.Y + Normal.Y * Half * static_cast<float>(Side), 0.0f};
+                        float ZA = 0.0f, ZB = 0.0f, ZM = 0.0f;
+                        if (Height(EA, ZA) && Height(EB, ZB) && Height(EM, ZM) && std::abs(ZM - (ZA + ZB) * 0.5f) > 5.0f) { bSplit = true; break; }
+                    }
+                }
+            }
+            if (bSplit)
+            {
+                Self(Self, Base, A, Mid, Depth + 1, Serial);
+                Self(Self, Base, Mid, B, Depth + 1, Serial);
+            }
+            else if (Depth == 0) Expanded.push_back(Base);
+            else Expanded.push_back(SegmentItem(S, Base, A, B, Width, HeightValue, Serial++));
+        };
+        for (const FItem& Item : Items)
+        {
+            FVector3 A, B;
+            if (!Item.bTerrainProjected && RoadSurface(Item.Role) && ItemSegment(Item, A, B))
+            {
+                int Serial = 0;
+                Subdivide(Subdivide, Item, A, B, 0, Serial);
+            }
+            else Expanded.push_back(Item);
+        }
+        for (FItem& Item : Expanded)
+        {
+            if (Item.bTerrainProjected) continue;
             if (IsTerrainSegment(Item.Role))
             {
                 FVector3 A, B;
                 if (ItemSegment(Item, A, B))
                 {
+                    const float Width = ItemWidth(Item), HeightValue = ItemHeight(Item);
                     NormalizeSegment(Item);
+                    SetSegment(Item, A, B, Width, HeightValue);
                     float HA = 0.0f, HB = 0.0f;
+                    const FVector3 Center = Lerp(A, B, 0.5f);
+                    const float Horizontal = Distance2D(A, B);
                     if (Height(A, HA) && Height(B, HB))
                     {
-                        if (Item.bSplineGenerated) Item.Location.Z = (HA + HB) * 0.5f + S.LandscapeOffset + Item.SplineOffset;
-                        else Item.Location.Z += (HA + HB) * 0.5f + S.LandscapeOffset;
-                        if (S.LandscapeMode == ELandscapeMode::Snap && Item.bSplineGenerated) Item.Pitch = 0.0f;
-                        if (S.LandscapeMode == ELandscapeMode::Conform)
+                        const float BaseZ = Item.bSplineGenerated ? Item.SplineOffset : (A.Z + B.Z) * 0.5f;
+                        const float CenterZ = (HA + HB) * 0.5f + S.LandscapeOffset + BaseZ;
+                        const bool bConform = RoadSurface(Item.Role) || S.LandscapeMode == ELandscapeMode::Conform;
+                        if (bConform && Horizontal > 0.01f)
                         {
-                            const float Horizontal = Distance2D(A, B);
-                            if (Horizontal > 0.01f)
-                            {
-                                const float OriginalSlope = Item.bSplineGenerated ? 0.0f : (B.Z - A.Z) / Horizontal;
-                                const float Slope = (HB - HA) / Horizontal + OriginalSlope;
-                                Item.Pitch = Degrees(std::atan(Slope));
-                                const float Rise = HB - HA + (Item.bSplineGenerated ? 0.0f : B.Z - A.Z);
-                                Item.Scale.X = std::sqrt(Horizontal * Horizontal + Rise * Rise) / 100.0f;
-                            }
+                            const float Rise = HB - HA + (Item.bSplineGenerated ? 0.0f : B.Z - A.Z);
+                            Item.Pitch = Degrees(std::atan2(Rise, Horizontal));
+                            const float Length = std::sqrt(Horizontal * Horizontal + Rise * Rise);
+                            Item.Scale.X = Length / ((Item.Role == ERole::Road || Item.Role == ERole::Platform) && S.bRoadMeshCustom ? S.RoadMeshSize.X : 100.0f);
+                        }
+                        else if (Item.bSplineGenerated && S.LandscapeMode == ELandscapeMode::Snap) Item.Pitch = 0.0f;
+                        if (RoadSurface(Item.Role) && Horizontal > 0.01f)
+                        {
+                            const FVector3 Normal{-(B.Y - A.Y) / Horizontal, (B.X - A.X) / Horizontal, 0.0f};
+                            float CA = 0.0f, CB = 0.0f, CM = 0.0f, Sum = 0.0f, Weight = 0.0f;
+                            if (CrossSlope(A, Normal, Width * 0.5f, CA)) { Sum += CA; Weight += 1.0f; }
+                            if (CrossSlope(B, Normal, Width * 0.5f, CB)) { Sum += CB; Weight += 1.0f; }
+                            if (CrossSlope(Center, Normal, Width * 0.5f, CM)) { Sum += CM * 2.0f; Weight += 2.0f; }
+                            if (Weight > 0.0f) Item.Roll = Degrees(std::atan(-Sum / Weight / std::max(0.05f, std::cos(Item.Pitch * Pi / 180.0f))));
+                        }
+                        if ((Item.Role == ERole::Road || Item.Role == ERole::Platform) && S.bRoadMeshCustom)
+                        {
+                            Item.Scale.Y = Width / S.RoadMeshSize.Y; Item.Scale.Z = HeightValue / S.RoadMeshSize.Z;
+                        }
+                        Item.SegmentA.Z = HA + S.LandscapeOffset + (Item.bSplineGenerated ? Item.SplineOffset : A.Z);
+                        Item.SegmentB.Z = HB + S.LandscapeOffset + (Item.bSplineGenerated ? Item.SplineOffset : B.Z);
+                        PlaceSegmentPivot(S, Item, {Center.X, Center.Y, CenterZ});
+                        Item.bTerrainProjected = true;
+                    }
+                    else
+                    {
+                        float Z = 0.0f;
+                        if (Height(Center, Z))
+                        {
+                            const float BaseZ = Item.bSplineGenerated ? Item.SplineOffset : Center.Z;
+                            PlaceSegmentPivot(S, Item, {Center.X, Center.Y, Z + S.LandscapeOffset + BaseZ});
+                            Item.bTerrainProjected = true;
                         }
                     }
                 }
                 else
                 {
                     float Z = 0.0f;
-                    if (Height(Item.Location, Z)) Item.Location.Z = Item.bSplineGenerated ? Z + S.LandscapeOffset + Item.SplineOffset : Item.Location.Z + Z + S.LandscapeOffset;
+                    if (Height(Item.Location, Z))
+                    {
+                        Item.Location.Z = Item.bSplineGenerated ? Z + S.LandscapeOffset + Item.SplineOffset : Item.Location.Z + Z + S.LandscapeOffset;
+                        Item.bTerrainProjected = true;
+                    }
                 }
                 continue;
             }
             const bool bHouse = Item.HouseIndex >= 0;
-            const FVector3 Anchor = bHouse ? Item.HouseAnchor : Item.Location;
+            FVector3 Anchor = bHouse ? Item.HouseAnchor : Item.Location;
+            if (Item.Role == ERole::CityWall && Item.bHasSegment) Anchor = Lerp(Item.SegmentA, Item.SegmentB, 0.5f);
             float Z = 0.0f;
             if (!Height(Anchor, Z)) continue;
             Item.Location.Z += Z + S.LandscapeOffset;
             if (bHouse) Item.HouseAnchor.Z += Z + S.LandscapeOffset;
+            if (Item.Role == ERole::CityWall && Item.bHasSegment) { Item.SegmentA.Z += Z + S.LandscapeOffset; Item.SegmentB.Z += Z + S.LandscapeOffset; }
             if (S.LandscapeMode == ELandscapeMode::Conform && bHouse)
             {
                 const float Step = S.LandscapeSampleStep;
@@ -612,7 +998,9 @@ namespace MedievalVillage::Layout
                     }
                 }
             }
+            Item.bTerrainProjected = true;
         }
+        Items.swap(Expanded);
     }
 
     struct FTerrainIndex
@@ -640,7 +1028,7 @@ namespace MedievalVillage::Layout
                 if (Item.Role == ERole::Road)
                 {
                     FVector3 A, B;
-                    if (ItemSegment(Item, A, B)) Add(Items, Index, A, B, (Item.Scale.Y > Item.Scale.X * 1.25f ? Item.Scale.X : Item.Scale.Y) * 50.0f + S.DeformationBlendWidth);
+                    if (ItemSegment(Item, A, B)) Add(Items, Index, A, B, ItemWidth(Item) * 0.5f + S.DeformationBlendWidth);
                 }
                 else if (IsPrimaryHouse(Item.Role) && Item.HouseIndex >= 0)
                 {
@@ -727,7 +1115,7 @@ namespace MedievalVillage::Layout
                 FVector3 A, B;
                 if (!ItemSegment(Item, A, B)) continue;
                 const FClosest Closest = ClosestSegment(P, A, B);
-                const float Width = (Item.Scale.Y > Item.Scale.X * 1.25f ? Item.Scale.X : Item.Scale.Y) * 50.0f;
+                const float Width = ItemWidth(Item) * 0.5f;
                 const float Weight = SmoothStep(Width, Width + S.DeformationBlendWidth, Closest.Distance);
                 if (Weight <= 0.0f) continue;
                 const float HA = Sample(A.X, A.Y), HB = Sample(B.X, B.Y);

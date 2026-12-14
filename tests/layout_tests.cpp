@@ -42,7 +42,9 @@ namespace
             Close(A.Pitch, B.Pitch) && Close(A.Yaw, B.Yaw) && Close(A.Roll, B.Roll) &&
             A.Seed == B.Seed && A.District == B.District && A.HouseIndex == B.HouseIndex && Same(A.HouseAnchor, B.HouseAnchor) &&
             A.HouseVariant == B.HouseVariant && A.DistrictType == B.DistrictType && A.bSplineGenerated == B.bSplineGenerated &&
-            Same(A.TerrainNormal, B.TerrainNormal) && Close(A.SplineOffset, B.SplineOffset);
+            Same(A.TerrainNormal, B.TerrainNormal) && Close(A.SplineOffset, B.SplineOffset) && A.bHasSegment == B.bHasSegment &&
+            Same(A.SegmentA, B.SegmentA) && Same(A.SegmentB, B.SegmentB) && Close(A.SegmentWidth, B.SegmentWidth) &&
+            Close(A.SegmentHeight, B.SegmentHeight) && A.bTerrainProjected == B.bTerrainProjected && A.bWallModule == B.bWallModule;
     }
 
     bool Same(const std::vector<L::FItem>& A, const std::vector<L::FItem>& B)
@@ -544,7 +546,7 @@ namespace
                 const int X = static_cast<int>(std::floor((Item.Location.X / S.Radius - 0.32f) / 0.29f * 7.0f + 0.5f));
                 const int Y = static_cast<int>(std::floor((Item.Location.Y / S.Radius - 0.05f) / 0.30f * 7.0f + 0.5f));
                 if (X >= 0 && X < 8 && Y >= 0 && Y < 8) { ++GridX[X]; ++GridY[Y]; }
-                Expect(Close(Item.Yaw, 0.0f) && Item.District == 2, "Pristan rectangular district homes align and belong to district two");
+                Expect((Close(Item.Yaw, 0.0f) || Close(std::abs(Item.Yaw), 180.0f)) && Item.District == 2, "Pristan rectangular district homes face their street and belong to district two");
             }
         }
         bool bGrid = Grid == 64;
@@ -671,6 +673,106 @@ namespace
         Expect(Count(Items, L::ERole::House) == 1 && Count(Items, L::ERole::HouseFloor) == 2 && Count(Items, L::ERole::HouseRoof) == 1, "relocated houses leaving a district mesh restore modular city floors and roof");
     }
 
+    void TestWallAndRoadModules()
+    {
+        L::FSettings S; S.bCityWallMeshCustom = true; S.CityWallMeshSize = {400.0f, 60.0f, 300.0f}; S.CityWallMeshCenter = {200.0f, 0.0f, 150.0f};
+        std::vector<L::FItem> Items{{L::ERole::CityWall, {500.0f, 0.0f, 200.0f}, {10.0f, 0.65f, 4.0f}, 0.0f, 0.0f, 0.0f, 42, 2}};
+        L::RepeatCityWalls(S, Items);
+        Expect(Items.size() == 3, "wall modules repeat according to their native X extent");
+        bool bCoverage = true, bNative = true, bPivot = true;
+        for (std::size_t Index = 0; Index < Items.size(); ++Index)
+        {
+            const L::FItem& Item = Items[Index];
+            L::FVector3 A, B; L::ItemSegment(Item, A, B);
+            bCoverage = bCoverage && Close(L::Distance2D(A, B), 400.0f) && Item.bWallModule && Item.District == 2;
+            bNative = bNative && Same(Item.Scale, {1.0f, 1.0f, 1.0f});
+            bPivot = bPivot && Close(Item.Location.X, static_cast<float>(Index) * 300.0f) && Close(Item.Location.Z, 0.0f);
+        }
+        Expect(bCoverage && Close(Items.front().SegmentA.X, 0.0f) && Close(Items.back().SegmentB.X, 1000.0f), "wall modules overlap at the remainder and cover both endpoints");
+        Expect(bNative && bPivot, "custom wall modules preserve native scale and compensate a start/base pivot");
+        S.bCityWallMeshCustom = false; S.CityWallMeshSize = {100.0f, 100.0f, 100.0f}; S.CityWallMeshCenter = {};
+        Items = {{L::ERole::CityWall, {500.0f, 0.0f, 200.0f}, {10.0f, 0.65f, 4.0f}, 0.0f, 0.0f, 0.0f, 42, 2}};
+        L::RepeatCityWalls(S, Items);
+        Expect(Items.size() == 10 && Close(Items[0].Scale.X, 1.0f) && Close(Items[0].Scale.Y, 0.65f) && Close(Items[0].Scale.Z, 4.0f), "fallback wall uses 100 cm modules and retains procedural cross section");
+
+        S.bRoadMeshCustom = true; S.RoadMeshSize = {400.0f, 200.0f, 20.0f}; S.RoadMeshCenter = {200.0f, 0.0f, 10.0f};
+        Items = {{L::ERole::Road, {500.0f, 0.0f, 3.0f}, {10.0f, 1.8f, 0.1f}, 0.0f, 0.0f, 0.0f, 43}};
+        L::SplitTerrainSegments(S, Items);
+        Expect(Items.size() == 3 && Close(Items[0].Scale.X, 1.0f) && Close(Items[1].Scale.X, 1.0f) && Close(Items[2].Scale.X, 0.5f), "custom roads tile by native length and only shorten the final remainder");
+        Expect(Close(Items[0].Scale.Y, 0.9f) && Close(Items[0].Scale.Z, 0.5f) && Close(Items[0].Location.X, 0.0f) && Close(Items[0].Location.Z, -2.0f), "road width/thickness and off-center pivot use real mesh bounds");
+        Expect(Close(Items[0].SegmentA.X, 0.0f) && Close(Items[1].SegmentA.X, 400.0f) && Close(Items[2].SegmentB.X, 1000.0f), "custom road modules retain exact endpoint geometry");
+        Items = {{L::ERole::Platform, {500.0f, 0.0f, 3.0f}, {10.0f, 1.8f, 0.1f}, 0.0f, 0.0f, 0.0f, 44}};
+        L::SplitTerrainSegments(S, Items);
+        Expect(Items.size() == 3 && Items[0].Role == L::ERole::Platform && Close(Items[2].Scale.X, 0.5f) && Close(Items[0].Location.X, 0.0f), "platforms use the same road mesh tiling and pivot compensation");
+        S.bCityWallMeshCustom = true; S.CityWallMeshSize = {400.0f, 60.0f, 300.0f}; S.CityWallMeshCenter = {};
+        Items = {{L::ERole::CityWall, {400.05f, 0.0f, 200.0f}, {8.001f, 0.65f, 4.0f}, 0.0f, 0.0f, 0.0f, 45}};
+        L::RepeatCityWalls(S, Items);
+        Expect(Items.size() == 3 && Close(Items.back().SegmentB.X, 800.1f, 0.001f) && Items[1].SegmentB.X > Items[2].SegmentA.X, "even a sub-centimeter wall remainder is covered without stretching");
+        Items = {{L::ERole::CityWall, {0.0f, 0.0f, 200.0f}, {8.1f, 0.65f, 4.0f}, 30.0f, 0.0f, 0.0f, 46}};
+        L::RepeatCityWalls(S, Items);
+        const float ModuleLength = std::sqrt((Items[0].SegmentB.X - Items[0].SegmentA.X) * (Items[0].SegmentB.X - Items[0].SegmentA.X) + (Items[0].SegmentB.Z - Items[0].SegmentA.Z) * (Items[0].SegmentB.Z - Items[0].SegmentA.Z));
+        Expect(Items.size() == 3 && Close(ModuleLength, 400.0f, 0.001f) && Close(Items[0].Pitch, 30.0f) && Close(Items[0].Scale.X, 1.0f), "sloped wall endpoints are covered using native 3D module length");
+        Expect(Same(L::RotateItemLocal({1.0f, 0.0f, 0.0f}, 0.0f, 90.0f, 0.0f), {0.0f, 1.0f, 0.0f}) && Same(L::RotateItemLocal({1.0f, 0.0f, 0.0f}, 90.0f, 0.0f, 0.0f), {0.0f, 0.0f, 1.0f}) && Same(L::RotateItemLocal({0.0f, 1.0f, 0.0f}, 0.0f, 0.0f, 90.0f), {0.0f, 0.0f, -1.0f}), "pivot rotation matches Unreal pitch yaw and roll axes");
+    }
+
+    void TestDistrictStreetFrontage()
+    {
+        L::FSettings S; S.Format = L::EFormat::CityGrid; S.DistrictCount = 4; S.HouseCount = 1;
+        std::vector<L::FItem> Items;
+        Items.push_back({L::ERole::Road, {0.0f, 0.0f, 3.0f}, {20.0f, 1.8f, 0.1f}, 0.0f, 0.0f, 0.0f, 1, 0});
+        Items.push_back({L::ERole::Wall, {0.0f, 900.0f, 100.0f}, {4.0f, 3.5f, 2.0f}, 0.0f, 0.0f, 0.0f, 2, 3, 1, {0.0f, 900.0f, 0.0f}});
+        Items.push_back({L::ERole::Roof, {0.0f, 900.0f, 250.0f}, {4.0f, 2.0f, 0.2f}, 0.0f, 0.0f, 0.0f, 3, 3, 1, {0.0f, 900.0f, 0.0f}});
+        L::RelocateHouses(S, Items);
+        Expect(Close(Items[1].HouseAnchor.Y, 395.0f) && Close(Items[1].Yaw, -90.0f) && Items[1].District == 3, "district house is moved to street frontage and faces the road");
+        Expect(Close(Items[2].Location.Y, 395.0f) && Close(Items[2].Location.Z - Items[1].Location.Z, 150.0f) && Close(Items[2].Yaw, -90.0f), "house parts move and rotate together with their anchor");
+        S.bAlignHousesToStreets = false; Items.clear();
+        Items.push_back({L::ERole::Road, {0.0f, 0.0f, 3.0f}, {20.0f, 1.8f, 0.1f}, 0.0f, 0.0f, 0.0f, 1, 0});
+        Items.push_back({L::ERole::Wall, {0.0f, 900.0f, 100.0f}, {4.0f, 3.5f, 2.0f}, 0.0f, 0.0f, 0.0f, 2, 3, 1, {0.0f, 900.0f, 0.0f}});
+        L::RelocateHouses(S, Items);
+        Expect(Close(Items[1].HouseAnchor.Y, 900.0f) && Close(Items[1].Yaw, 0.0f), "disabling street alignment preserves procedural plot positions");
+        S.bAlignHousesToStreets = true; S.HouseCount = 48; S.LayoutJitter = 0.0f;
+        Items = Build(S); const auto Roads = L::CollectRoads(S, Items);
+        int Frontage = 0, Total = 0;
+        for (const L::FItem& Item : Items) if (L::IsPrimaryHouse(Item.Role))
+        {
+            ++Total; const L::FRoadMatch Road = L::ClosestRoad(S, Roads, Item.HouseAnchor, Item.HouseIndex);
+            if (Road.Closest.Segment >= 0 && std::abs(Road.Closest.Distance - (Road.Width * 0.5f + L::HouseFront(Item) * 0.5f + S.HousePathClearance + 5.0f)) < 70.0f) ++Frontage;
+        }
+        Expect(Total == 48 && Frontage >= 40, "procedural grid districts fill street frontage instead of block centers");
+    }
+
+    void TestRoadTerrainContinuity()
+    {
+        L::FSettings S; S.LandscapeMode = L::ELandscapeMode::Conform; S.LandscapeOffset = 10.0f; S.LandscapeSampleStep = 150.0f; S.SplineSampleStep = 250.0f;
+        std::vector<L::FItem> Items{L::PathItem(S, L::ERole::Road, {0.0f, 0.0f, 900.0f}, {1000.0f, 0.0f, 900.0f}, 180.0f, 10.0f, 1, 3.0f)};
+        L::SplitTerrainSegments(S, Items);
+        Expect(Items.size() == 7 && Items.front().bSplineGenerated && Items.back().bSplineGenerated, "spline roads are subdivided as densely as procedural roads in Landscape mode");
+        Items = {L::PathItem(S, L::ERole::Road, {0.0f, 0.0f, 900.0f}, {1000.0f, 0.0f, 900.0f}, 180.0f, 10.0f, 1, 3.0f)};
+        L::ProjectTerrain(S, Items, [](float X, float Y, float& Z) { Z = 0.001f * X * X + 0.0001f * Y * Y; return true; });
+        Expect(Items.size() >= 8, "curved terrain adaptively subdivides road meshes");
+        bool bContinuity = true, bHeight = true;
+        for (std::size_t Index = 0; Index < Items.size(); ++Index)
+        {
+            const L::FItem& Item = Items[Index];
+            bHeight = bHeight && Item.bTerrainProjected && Close(Item.SegmentA.Z, 0.001f * Item.SegmentA.X * Item.SegmentA.X + 13.0f, 0.02f) && Close(Item.SegmentB.Z, 0.001f * Item.SegmentB.X * Item.SegmentB.X + 13.0f, 0.02f);
+            if (Index > 0) bContinuity = bContinuity && Same(Items[Index - 1].SegmentB, Item.SegmentA);
+        }
+        Expect(bContinuity && bHeight, "road endpoints share exact terrain heights without stair steps");
+        S.LandscapeMode = L::ELandscapeMode::Snap;
+        Items = {L::PathItem(S, L::ERole::Road, {0.0f, 0.0f, 900.0f}, {1000.0f, 0.0f, 900.0f}, 180.0f, 10.0f, 1, 3.0f)};
+        L::ProjectTerrain(S, Items, [](float X, float Y, float& Z) { Z = 0.1f * X + 0.2f * Y; return true; });
+        Expect(Items.size() == 1 && Close(Items[0].Pitch, L::Degrees(std::atan(0.1f))) && Close(Items[0].Roll, L::Degrees(std::atan(-0.2f / std::cos(std::atan(0.1f))))), "Snap roads follow longitudinal and cross slope while houses stay upright");
+        S.bRoadMeshCustom = true; S.RoadMeshSize = {400.0f, 200.0f, 20.0f}; S.RoadMeshCenter = {200.0f, 0.0f, 10.0f};
+        Items = {L::PathItem(S, L::ERole::Road, {0.0f, 0.0f, 900.0f}, {1000.0f, 0.0f, 900.0f}, 180.0f, 10.0f, 1, 3.0f)};
+        L::SplitTerrainSegments(S, Items); L::ProjectTerrain(S, Items, [](float X, float Y, float& Z) { Z = 0.001f * X * X + 0.2f * Y; return true; });
+        bool bPivot = true; for (const L::FItem& Item : Items)
+        {
+            const L::FVector3 Offset = L::RotateItemLocal(L::MeshOffset(S, Item), Item.Pitch, Item.Yaw, Item.Roll);
+            bPivot = bPivot && Close(Item.Location.X + Offset.X, (Item.SegmentA.X + Item.SegmentB.X) * 0.5f, 0.01f) && Close(Item.Location.Z + Offset.Z, (Item.SegmentA.Z + Item.SegmentB.Z) * 0.5f, 0.01f);
+        }
+        Expect(Items.size() >= 8 && bPivot, "curved Landscape and custom road pivot remain aligned after adaptive subdivision");
+    }
+
     void TestSanitizeAndExtremeValues()
     {
         L::FSettings S;
@@ -723,6 +825,9 @@ int main()
     TestEnvironmentSplines();
     TestTerrainProjectionAndDeformation();
     TestDistrictMeshesAndHistoricalLayout();
+    TestWallAndRoadModules();
+    TestDistrictStreetFrontage();
+    TestRoadTerrainContinuity();
     TestSanitizeAndExtremeValues();
     std::cout << Assertions << " assertions, " << Failures << " failures\n";
     return Failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

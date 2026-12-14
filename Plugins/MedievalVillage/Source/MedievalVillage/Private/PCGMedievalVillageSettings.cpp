@@ -2,6 +2,7 @@
 
 #include "MedievalVillageParameters.h"
 #include "MedievalVillageActor.h"
+#include "MedievalVillageMesh.h"
 #include "MedievalVillageTerrain.h"
 #include "Data/PCGPolyLineData.h"
 #include "Data/PCGSplineData.h"
@@ -308,6 +309,7 @@ namespace
         Out.HouseVariants[3] = !S.HouseVariantMesh4.IsNull();
         Out.bHouseFloorWhole = !S.HouseFloorMesh.IsNull();
         Out.bHouseRoofWhole = !S.HouseRoofMesh.IsNull();
+        MedievalVillage::Mesh::ReadModules(S.CityWallMesh, S.WallMesh, S.RoadMesh, Out);
 
         return Out;
     }
@@ -431,6 +433,16 @@ namespace
                 Densities[Index] = 1.0f;
                 BoundsMin[Index] = FVector(-50.0f);
                 BoundsMax[Index] = FVector(50.0f);
+                const bool bWallBounds = Item.Role == ERole::CityWall && Layout.bCityWallMeshCustom;
+                const bool bRoadBounds = (Item.Role == ERole::Road || Item.Role == ERole::Platform) && Layout.bRoadMeshCustom;
+                if (bWallBounds || bRoadBounds)
+                {
+                    const MedievalVillage::Layout::FVector3& Size = bWallBounds ? Layout.CityWallMeshSize : Layout.RoadMeshSize;
+                    const MedievalVillage::Layout::FVector3& Center = bWallBounds ? Layout.CityWallMeshCenter : Layout.RoadMeshCenter;
+                    const FVector Extent(Size.X * 0.5f, Size.Y * 0.5f, Size.Z * 0.5f);
+                    const FVector Origin(Center.X, Center.Y, Center.Z);
+                    BoundsMin[Index] = Origin - Extent; BoundsMax[Index] = Origin + Extent;
+                }
                 Steepness[Index] = 1.0f;
                 Colors[Index] = FVector4::One();
                 Seeds[Index] = Item.Seed;
@@ -458,11 +470,11 @@ namespace
             return true;
         }
 
-        // Spline components and Landscape data are read on the game thread.
+        // Spline components, Landscape data and synchronous module bounds are read on the game thread.
         virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override
         {
             const UPCGMedievalVillageSettings* Settings = Context ? Context->GetInputSettings<UPCGMedievalVillageSettings>() : nullptr;
-            return Settings && (Settings->UseStreetSplines || Settings->UseStreetSpline2 || Settings->UseStreetSpline3 || Settings->UseStreamSpline || Settings->LandscapeMode != EVillageLandscapeMode::None);
+            return Settings && (Settings->UseStreetSplines || Settings->UseStreetSpline2 || Settings->UseStreetSpline3 || Settings->UseStreamSpline || Settings->LandscapeMode != EVillageLandscapeMode::None || !Settings->CityWallMesh.IsNull() || !Settings->WallMesh.IsNull() || !Settings->RoadMesh.IsNull());
         }
 
         // The execution source transform and target actor are dependencies of this node.

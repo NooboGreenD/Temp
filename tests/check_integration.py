@@ -220,6 +220,12 @@ def main():
         check(name in actor and name in actor_cpp, f"editor environment API missing: {name}")
     for token in ("GetOnSplineChanged", "ReadSpline", "ReadPolyline", "GetInputsByPin", "SampleLayoutHeight", "ProjectTerrain", "FQuat::FindBetweenNormals", "ResolveMesh(*Settings, Item, bCustomMesh)"):
         check(token in element or token in actor_cpp, f"environment wiring missing: {token}")
+    mesh = read(PUBLIC / "MedievalVillageMesh.h")
+    check("StaticMesh->GetBounds()" in mesh and "Reference.LoadSynchronous()" in mesh, "wall and road geometry comes from local StaticMesh bounds")
+    check("MedievalVillage::Mesh::ReadModules(Actor.CityWallMesh, Actor.WallMesh, Actor.RoadMesh, Out)" in actor_cpp and "MedievalVillage::Mesh::ReadModules(S.CityWallMesh, S.WallMesh, S.RoadMesh, Out)" in element, "Actor and PCG share the same mesh geometry")
+    for token in ("Item.Role == ERole::CityWall && Layout.bCityWallMeshCustom", "Item.Role == ERole::Platform) && Layout.bRoadMeshCustom", "BoundsMin[Index] = Origin - Extent", "BoundsMax[Index] = Origin + Extent", "!Settings->CityWallMesh.IsNull() || !Settings->WallMesh.IsNull() || !Settings->RoadMesh.IsNull()"):
+        check(token in element, f"PCG module bounds and thread safety missing: {token}")
+    check("Spawner->bApplyMeshBoundsToPoints = true" in builder, "the graph spawner retains mesh bounds")
     terrain = read(PRIVATE / "MedievalVillageTerrain.cpp")
     check_editor_api_usage(builder, terrain)
     for token in ("FScopedTransaction", "CreateLayer", "GetHeightDataFast", "SetHeightData", "RequestLayersContentUpdateForceAll", "SelectiveRenderEditLayersHeightmaps", "GetNumberOfSplineSegments", "IsClosedLoop"):
