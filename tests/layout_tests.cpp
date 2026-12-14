@@ -856,6 +856,83 @@ namespace
         Expect(bRows && bGridClear, "Pristan fan houses retain their rows and never collapse into the red grid");
     }
 
+    void TestAdaptivePlotsAndSupports()
+    {
+        for (bool Industrial : {false, true}) for (int Count = 1; Count <= 160; ++Count)
+        {
+            const int Side = L::GridSide(Count, Industrial);
+            const float Step = 1800.0f * 1.68f / static_cast<float>(Side - 1);
+            std::set<std::pair<float, float>> Points;
+            bool bValid = Side >= 3 && Side % 2 == 1;
+            for (int Index = 0; Index < Count; ++Index)
+            {
+                const L::FVector3 P = L::GridAt(Index, Count, 1800.0f, Industrial);
+                Points.emplace(P.X, P.Y);
+                bValid = bValid && std::abs(P.X) > 0.1f && std::abs(P.Y) > 0.1f;
+                if (Industrial) bValid = bValid && !(P.X > Step + 0.1f && P.Y > Step + 0.1f);
+            }
+            Expect(bValid && Points.size() == static_cast<std::size_t>(Count), "grid capacity keeps every plot distinct and off the central streets");
+        }
+        Expect(L::GridSide(5) == 5 && L::GridSide(17) == 7 && L::GridSide(5, true) == 5, "small grid counts expand when central streets or the industrial corner remove capacity");
+        Expect(Same(L::GridAt(-1, 5, 1800.0f), {}) && Same(L::GridAt(5, 5, 1800.0f), {}) && Same(L::GridAt(0, 0, 1800.0f), {}), "invalid grid indices remain empty instead of aliasing a house plot");
+
+        for (L::EFormat Format : {L::EFormat::CityTerraces, L::EFormat::CityGlacier}) for (int Count : {2, 3, 8, 32})
+        {
+            L::FSettings S; S.Format = Format; S.HouseCount = Count;
+            S = L::Sanitize(S);
+            bool bClear = true;
+            for (int Index = 0; Index < Count; ++Index)
+            {
+                const L::FPlot Plot = L::PlotFor(S, Index);
+                bClear = bClear && L::Distance2D(Plot.Center, {}) > 1.0f && L::Distance2D(L::JitterPlot(S, Plot, Index).Center, {}) > 1.0f;
+            }
+            Expect(bClear, "terrace and glacier plots never place a house on the central crossing");
+        }
+        L::FSettings S; S.Format = L::EFormat::CityTerraces; S.HouseCount = 5; S.DistrictCount = 5; S = L::Sanitize(S);
+        Expect(L::PlotFor(S, 2).Center.X > 0.0f && Close(L::PlotFor(S, 2).Center.Y, 0.0f), "a five-tier terrace staggers its center plot without changing the tier height");
+
+        struct FCase { L::EFormat Format; int Count; };
+        const FCase Cases[] = {{L::EFormat::VillageStation, 24}, {L::EFormat::VillageRiver, 32}, {L::EFormat::VillageRiver, 48}, {L::EFormat::VillageRiver, 72}, {L::EFormat::VillageMarsh, 40}, {L::EFormat::VillageMarsh, 48}, {L::EFormat::TownGrid, 96}, {L::EFormat::CityGrid, 72}, {L::EFormat::TownSteppeRing, 32}, {L::EFormat::VillageHill, 32}, {L::EFormat::VillageHill, 48}, {L::EFormat::VillageSteppeMill, 32}, {L::EFormat::VillageSteppeMill, 48}, {L::EFormat::VillageSteppeFort, 32}, {L::EFormat::VillageSteppeFort, 48}, {L::EFormat::VillageSteppeFort, 72}, {L::EFormat::VillageMarshPump, 24}, {L::EFormat::VillageMarshPump, 32}, {L::EFormat::VillageMarshPump, 48}, {L::EFormat::VillageMarshPump, 72}, {L::EFormat::TownGovernorate, 32}, {L::EFormat::TownCrossingFerry, 48}, {L::EFormat::TownCrossingFerry, 72}, {L::EFormat::TownCrossingFerry, 96}};
+        for (const FCase& Test : Cases) for (int Seed : {0, 3, 5, 14, 42, 1337, 1338, 9999})
+        {
+            S = {}; S.Format = Test.Format; S.HouseCount = Test.Count; S.Seed = Seed;
+            S.bTrees = false; S.bFences = false; S.bCourtyards = false; S.bStreetFurniture = false; S.bProps = false; S.bInteriors = false; S.bDetails = false; S.bStreetDetails = false; S.SettlementDensity = 0.0f;
+            const std::vector<L::FItem> Items = Build(S);
+            Expect(Houses(Items) == Test.Count && HouseOverlaps(Items) == 0, "moderate custom counts keep all house footprints separated across seeds");
+            if (L::IsVillage(Test.Format))
+            {
+                bool bSingleDistrict = true;
+                for (const L::FItem& Item : Items) if (Item.HouseIndex >= 0) bSingleDistrict = bSingleDistrict && Item.District == 0;
+                Expect(bSingleDistrict, "adaptive village rows and rings retain the single village district");
+            }
+        }
+
+        S = {}; S.Format = L::EFormat::VillageMarsh; S.HouseCount = 40; S.bHouseWhole = true; S.bTrees = false; S.bFences = false; S.bCourtyards = false; S.bStreetFurniture = false; S.bProps = false; S.bInteriors = false; S.bDetails = false; S.bStreetDetails = false; S.SettlementDensity = 0.0f;
+        S = L::Sanitize(S);
+        std::vector<L::FItem> Items = Build(S);
+        Expect(Count(Items, L::ERole::Stilt) == 4 * S.HouseCount, "all marsh houses retain four structural stilts at custom density");
+        const auto SupportsMatch = [&](const std::vector<L::FItem>& Values)
+        {
+            std::vector<int> Counts(static_cast<std::size_t>(S.HouseCount), 0);
+            bool bMatch = true;
+            for (const L::FItem& Item : Values) if (Item.Role == L::ERole::Stilt)
+            {
+                if (Item.HouseIndex < 0 || Item.HouseIndex >= S.HouseCount) { bMatch = false; continue; }
+                ++Counts[Item.HouseIndex];
+                const auto House = std::find_if(Values.begin(), Values.end(), [&](const L::FItem& Other) { return L::IsPrimaryHouse(Other.Role) && Other.HouseIndex == Item.HouseIndex; });
+                if (House == Values.end()) { bMatch = false; continue; }
+                const float Scale = House->Role == L::ERole::House ? House->Scale.X : House->Scale.X / 4.0f;
+                bMatch = bMatch && Same(Item.HouseAnchor, House->HouseAnchor) && Close(Item.Location.Z, 70.0f) && Close(Item.Scale.X, 0.28f * Scale) && Close(Item.Scale.Y, 0.28f * Scale) && Close(L::Distance2D(Item.Location, House->HouseAnchor), std::sqrt(110.0f * 110.0f + 85.0f * 85.0f) * Scale, 0.01f);
+            }
+            return bMatch && std::all_of(Counts.begin(), Counts.end(), [](int Value) { return Value == 4; });
+        };
+        Expect(SupportsMatch(Items), "relocated marsh stilts stay owned by and aligned with their house anchors");
+        S.bHouseWhole = false; L::NormalizeHouseMeshes(S, Items);
+        Expect(Count(Items, L::ERole::Wall) == S.HouseCount && Count(Items, L::ERole::Stilt) == 4 * S.HouseCount && SupportsMatch(Items), "normalizing whole marsh houses to fallback parts never deletes or detaches their stilts");
+        S.HouseCount = 12; S.HouseScale = 1.5f; S.bHouseWhole = true; S = L::Sanitize(S); Items = Build(S);
+        Expect(SupportsMatch(Items), "marsh support offsets and thickness scale with their house footprint");
+    }
+
     void TestRoadTerrainContinuity()
     {
         L::FSettings S; S.LandscapeMode = L::ELandscapeMode::Conform; S.LandscapeOffset = 10.0f; S.LandscapeSampleStep = 150.0f; S.SplineSampleStep = 250.0f;
@@ -1300,6 +1377,7 @@ int main()
     TestWallAndRoadModules();
     TestDistrictStreetFrontage();
     TestHouseSeparation();
+    TestAdaptivePlotsAndSupports();
     TestRoadTerrainContinuity();
     TestArchitectureGeometry();
     TestArchitectureLayout();
