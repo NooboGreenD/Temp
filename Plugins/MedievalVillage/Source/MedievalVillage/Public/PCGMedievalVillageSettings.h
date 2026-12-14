@@ -90,6 +90,24 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Architecture", meta = (PCG_Overridable, Tooltip = "Generate lamps, benches, signs, awnings and banners around default houses."))
     bool IncludeStreetDetails = true;
 
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Detail", meta = (PCG_Overridable, ClampMin = "0", ClampMax = "2", UIMin = "0", UIMax = "2", Tooltip = "Yards and public furniture density; 0 disables added filling, 2 is denser."))
+    float SettlementDensity = 1.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Detail", meta = (PCG_Overridable, ClampMin = "0", ClampMax = "2", UIMin = "0", UIMax = "2", Tooltip = "Extra interiors, roof details and facade torches; 0 disables only these additions."))
+    float DetailDensity = 1.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Detail", meta = (PCG_Overridable, Tooltip = "Sheds, side/rear yards and storage in available space."))
+    bool IncludeCourtyards = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Detail", meta = (PCG_Overridable, Tooltip = "Roadside curbs, lamps, benches and plaza furnishings; requires IncludeRoads."))
+    bool IncludeStreetFurniture = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Detail", meta = (PCG_Overridable, Tooltip = "Shelves, rugs, pottery and sacks; requires IncludeInteriors and IncludeProps."))
+    bool IncludeInteriorClutter = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Detail", meta = (PCG_Overridable, Tooltip = "Dormers and vents on default pitched roofs; requires IncludeDetails."))
+    bool IncludeRoofDetails = true;
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features", meta = (PCG_Overridable))
     bool IncludeCityWalls = true;
 

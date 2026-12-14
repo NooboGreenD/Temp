@@ -26,7 +26,9 @@ namespace MedievalVillage::Layout
         Station, Platform, Crane, Kiln, Field, Boardwalk, Mast, Ferry, FireRedoubt, Spire, Mill, Mine, Hospital,
         VeinRoot, Ice, Lake, Island, Stilt, Mushroom, MetalCore, Cistern, Oko, DistrictGround, HouseFloor, HouseRoof,
         Facade, FacadeUpper, SideWall, Gable, Foundation, InteriorFloor, InteriorCeiling, Stair, Partition,
-        Table, Chair, Bed, Hearth, Chimney, Sign, Awning, Balcony, Lantern, Bench, Banner, Paving, Count
+        Table, Chair, Bed, Hearth, Chimney, Sign, Awning, Balcony, Lantern, Bench, Banner, Paving,
+        Shed, YardFence, Planter, Garden, WoodPile, Cart, MarketGoods, Fountain, Bollard, NoticeBoard,
+        HayBale, Sack, Shelf, Rug, Pottery, RoofDormer, RoofVent, WallTorch, StreetCurb, StreetPaving, StreetLantern, StreetBench, YardDeck, YardSupport, Count
     };
 
     // Keep these numeric values synchronized with EVillageSettlementFormat (the reflected Unreal enum).
@@ -93,6 +95,13 @@ namespace MedievalVillage::Layout
         bool bDetails = true;
         bool bInteriors = true;
         bool bStreetDetails = true;
+        float SettlementDensity = 1.0f;
+        float DetailDensity = 1.0f;
+        bool bCourtyards = true;
+        bool bStreetFurniture = true;
+        bool bInteriorClutter = true;
+        bool bRoofDetails = true;
+        bool bRoofMeshCustom = false;
         EArchitectureStyle ArchitectureStyle = EArchitectureStyle::Auto;
         bool bWallMeshCustom = false;
         bool bHouseWhole = false;
@@ -186,6 +195,10 @@ namespace MedievalVillage::Layout
         bool bTerrainProjected = false;
         bool bWallModule = false;
         EArchitectureStyle Architecture = EArchitectureStyle::Medieval;
+        bool bYardDressing = false;
+        bool bDressingFromSpline = false;
+        bool bDressingFromPlaza = false;
+        FVector3 DressingAnchor{};
     };
 
     inline constexpr float Pi = 3.14159265358979323846f;
@@ -409,6 +422,8 @@ namespace MedievalVillage::Layout
         Settings.CityFloors = ClampInt(Settings.CityFloors, 1, 8);
         Settings.StreetWidth = ClampFloat(Finite(Settings.StreetWidth, 180.0f), 80.0f, 600.0f);
         Settings.LayoutJitter = ClampFloat(Finite(Settings.LayoutJitter, 1.0f), 0.0f, 1.0f);
+        Settings.SettlementDensity = ClampFloat(Finite(Settings.SettlementDensity, 1.0f), 0.0f, 2.0f);
+        Settings.DetailDensity = ClampFloat(Finite(Settings.DetailDensity, 1.0f), 0.0f, 2.0f);
         if (Settings.LandscapeMode >= ELandscapeMode::Count) Settings.LandscapeMode = ELandscapeMode::None;
         if (Settings.DeformationMode >= EDeformationMode::Count) Settings.DeformationMode = EDeformationMode::None;
         if (Settings.ArchitectureStyle >= EArchitectureStyle::Count) Settings.ArchitectureStyle = EArchitectureStyle::Auto;
@@ -1265,6 +1280,18 @@ namespace MedievalVillage::Layout
 
             if (S.bDetails)
             {
+                if (S.bRoofDetails && S.DetailDensity > 0.0f && !S.bRoofMeshCustom && !IsLowlands(S.Format) && !S.bHouseRoofWhole)
+                {
+                    if (Index % 3 != 1 || S.DetailDensity >= 1.5f) EmitHouseLocal(ERole::RoofDormer, {75.0f * Scale, (Index % 2 ? -105.0f : 105.0f) * Scale, Height + 100.0f * Scale}, {0.82f * Scale, 0.82f * Scale, 0.82f * Scale}, 0.0f, Index % 2 ? -90.0f : 90.0f);
+                    if (S.DetailDensity >= 0.75f && (Index % 3 == 1 || Style == EArchitectureStyle::Steampunk || S.DetailDensity >= 1.5f)) EmitHouseLocal(ERole::RoofVent, {-115.0f * Scale, -45.0f * Scale, Height + 112.0f * Scale}, {0.55f * Scale, 0.55f * Scale, 0.65f * Scale});
+                    if (S.DetailDensity >= 1.5f && Index % 2 == 0) EmitHouseLocal(ERole::RoofDormer, {-95.0f * Scale, -105.0f * Scale, Height + 100.0f * Scale}, {0.72f * Scale, 0.72f * Scale, 0.72f * Scale}, 0.0f, -90.0f);
+                    if (S.DetailDensity >= 1.9f && Index % 2 == 0) EmitHouseLocal(ERole::RoofVent, {125.0f * Scale, 0.0f, Height + 112.0f * Scale}, {0.48f * Scale, 0.48f * Scale, 0.60f * Scale});
+                }
+                if (bFallback && !S.bWallMeshCustom && S.DetailDensity >= 0.75f)
+                {
+                    EmitHouseLocal(ERole::WallTorch, {205.0f * Scale, (Index % 2 ? -127.0f : 127.0f) * Scale, 158.0f * Scale}, {0.48f * Scale, 0.48f * Scale, 0.65f * Scale});
+                    if (S.DetailDensity >= 1.5f) EmitHouseLocal(ERole::WallTorch, {205.0f * Scale, (Index % 2 ? 127.0f : -127.0f) * Scale, 158.0f * Scale}, {0.48f * Scale, 0.48f * Scale, 0.65f * Scale});
+                }
                 EmitHouseLocal(ERole::Door, {160.0f * Scale, -48.0f * Scale, 100.0f * Scale}, {0.10f * Scale, 0.80f * Scale, 2.0f * Scale}, 0.0f, 80.0f);
                 for (int Floor = 0; Floor < Floors; ++Floor)
                 {
@@ -1319,6 +1346,14 @@ namespace MedievalVillage::Layout
                         EmitHouseLocal(ERole::Chair, {130.0f * Scale, 75.0f * Scale, FloorZ + 35.0f * Scale}, {0.50f * Scale, 0.50f * Scale, 0.70f * Scale}, 0.0f, 180.0f);
                     }
                     if (Floor == 0) EmitHouseLocal(ERole::Hearth, {-135.0f * Scale, 105.0f * Scale, FloorZ + 55.0f * Scale}, {0.80f * Scale, 0.75f * Scale, 1.10f * Scale});
+                    if (S.bInteriorClutter && S.DetailDensity > 0.0f)
+                    {
+                        EmitHouseLocal(ERole::Shelf, {-155.0f * Scale, -5.0f * Scale, FloorZ + 46.0f * Scale}, {0.65f * Scale, 0.90f * Scale, 0.92f * Scale});
+                        if (S.DetailDensity >= 0.5f) EmitHouseLocal(ERole::Rug, {65.0f * Scale, -65.0f * Scale, FloorZ + 1.0f * Scale}, {1.10f * Scale, 0.70f * Scale, 0.10f * Scale});
+                        if (S.DetailDensity >= 1.0f) EmitHouseLocal(ERole::Pottery, {-175.0f * Scale, -140.0f * Scale, FloorZ + 22.0f * Scale}, {0.45f * Scale, 0.45f * Scale, 0.44f * Scale});
+                        if (S.DetailDensity >= 1.5f) EmitHouseLocal(ERole::Sack, {145.0f * Scale, 135.0f * Scale, FloorZ + 28.0f * Scale}, {0.52f * Scale, 0.52f * Scale, 0.56f * Scale});
+                        if (S.DetailDensity >= 1.9f) EmitHouseLocal(ERole::Sack, {145.0f * Scale, -130.0f * Scale, FloorZ + 28.0f * Scale}, {0.48f * Scale, 0.48f * Scale, 0.56f * Scale});
+                    }
                 }
             }
         }
@@ -1860,6 +1895,7 @@ namespace MedievalVillage::Layout
     void BuildLargeCity(const FSettings& S, TEmit&& Emit);
 
     void ApplyEnvironment(const FSettings& S, std::vector<FItem>& Items);
+    void BuildDressing(const FSettings& S, std::vector<FItem>& Items);
 
     template <typename TEmit>
     inline void Build(const FSettings& InSettings, TEmit&& EmitOutput)
@@ -1875,6 +1911,7 @@ namespace MedievalVillage::Layout
             BuildCanonicalFeatures(S, Emit);
         }
         ApplyEnvironment(S, Items);
+        BuildDressing(S, Items);
         for (const FItem& Item : Items) EmitOutput(Item);
     }
 
@@ -1971,6 +2008,30 @@ namespace MedievalVillage::Layout
             case ERole::Bench: return "Bench";
             case ERole::Banner: return "Banner";
             case ERole::Paving: return "Paving";
+            case ERole::Shed: return "Shed";
+            case ERole::YardFence: return "YardFence";
+            case ERole::Planter: return "Planter";
+            case ERole::Garden: return "Garden";
+            case ERole::WoodPile: return "WoodPile";
+            case ERole::Cart: return "Cart";
+            case ERole::MarketGoods: return "MarketGoods";
+            case ERole::Fountain: return "Fountain";
+            case ERole::Bollard: return "Bollard";
+            case ERole::NoticeBoard: return "NoticeBoard";
+            case ERole::HayBale: return "HayBale";
+            case ERole::Sack: return "Sack";
+            case ERole::Shelf: return "Shelf";
+            case ERole::Rug: return "Rug";
+            case ERole::Pottery: return "Pottery";
+            case ERole::RoofDormer: return "RoofDormer";
+            case ERole::RoofVent: return "RoofVent";
+            case ERole::WallTorch: return "WallTorch";
+            case ERole::StreetCurb: return "StreetCurb";
+            case ERole::StreetPaving: return "StreetPaving";
+            case ERole::StreetLantern: return "StreetLantern";
+            case ERole::StreetBench: return "StreetBench";
+            case ERole::YardDeck: return "YardDeck";
+            case ERole::YardSupport: return "YardSupport";
             default: return "Unknown";
         }
     }
@@ -1980,3 +2041,4 @@ namespace MedievalVillage::Layout
 #include "MedievalVillageCanonical.h"
 #include "MedievalVillageLargeCity.h"
 #include "MedievalVillageEnvironment.h"
+#include "MedievalVillageDressing.h"

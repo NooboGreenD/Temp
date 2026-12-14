@@ -66,38 +66,47 @@ namespace MedievalVillage::Layout
         return {P, 0.0f, FitScale(S.HouseScale, Spacing, S.bRealisticHouseScale), DistrictFor(S, P)};
     }
 
-    inline float HarborFanAngle(const FSettings& S, int Row, int Sector, float Margin, int Slot, int Count, float& Radius)
+    struct FHarborFanRange
     {
-        float Start = HarborEdges[Sector] + Margin;
-        float End = HarborEdges[Sector + 1] - Margin;
-        const float Fraction = (static_cast<float>(Slot) + (Row % 2 ? 0.60f : 0.50f)) / static_cast<float>(Count);
-        if ((Sector != 3 && Sector != 4) || HarborGridCount(S.HouseCount) == 0) return Start + (End - Start) * Fraction;
+        float Start = 0.0f, End = 0.0f, First = 0.0f, Last = 0.0f, Available = 0.0f;
+    };
 
-        float First = End, Last = Start;
+    inline FHarborFanRange HarborFanRange(const FSettings& S, int Row, int Sector, float Margin)
+    {
+        if (Row < 0 || Row >= HarborRowCount || Sector < 0 || Sector >= HarborSectorCount) return {};
+        const float Start = HarborEdges[Sector] + Margin, End = HarborEdges[Sector + 1] - Margin;
+        FHarborFanRange Range{Start, End, End, Start, End - Start};
+        if ((Sector != 3 && Sector != 4) || HarborGridCount(S.HouseCount) == 0) return Range;
         for (int Step = 0; Step <= 128; ++Step)
         {
             const float Angle = Start + (End - Start) * static_cast<float>(Step) / 128.0f;
             if (InHarborGrid(S.Radius, HarborPoint(S.Radius, HarborRows[Row], Angle), 0.018f))
             {
-                if (Angle < First) First = Angle;
-                if (Angle > Last) Last = Angle;
+                if (Angle < Range.First) Range.First = Angle;
+                if (Angle > Range.Last) Range.Last = Angle;
             }
         }
-        if (First > Last) return Start + (End - Start) * Fraction;
+        if (Range.First > Range.Last) return Range;
         const float Step = (End - Start) / 128.0f;
-        First = ClampFloat(First - Step, Start, End);
-        Last = ClampFloat(Last + Step, Start, End);
-        const float Available = First - Start + End - Last;
-        if (Available < 2.0f)
-        {
-            Radius = 0.515f;
-            const float NewMargin = HarborMargin(S.Radius, Radius, HarborEdges[Sector + 1] - HarborEdges[Sector], S.StreetWidth);
-            Start = HarborEdges[Sector] + NewMargin;
-            End = HarborEdges[Sector + 1] - NewMargin;
-            return Start + (End - Start) * Fraction;
-        }
-        const float Offset = Available * Fraction;
-        return Offset < First - Start ? Start + Offset : Last + Offset - (First - Start);
+        Range.First = ClampFloat(Range.First - Step, Start, End);
+        Range.Last = ClampFloat(Range.Last + Step, Start, End);
+        Range.Available = Range.First - Start + End - Range.Last;
+        if (Range.Available < 2.0f) Range.Available = 0.0f;
+        return Range;
+    }
+
+    inline float HarborFanAngle(const FHarborFanRange& Range, int Row, int Slot, int Count)
+    {
+        if (Count <= 0 || Range.Available <= 0.0f) return Range.Start;
+        const float Fraction = (static_cast<float>(Slot) + (Row % 2 ? 0.60f : 0.50f)) / static_cast<float>(Count);
+        const float Offset = Range.Available * Fraction;
+        return Offset < Range.First - Range.Start ? Range.Start + Offset : Range.Last + Offset - (Range.First - Range.Start);
+    }
+
+    inline float HarborFanAngle(const FSettings& S, int Row, int Sector, float Margin, int Slot, int Count, float& /*Radius*/)
+    {
+        // The row radius is kept; fully blocked sectors are excluded by LargeCityPlot's weights.
+        return HarborFanAngle(HarborFanRange(S, Row, Sector, Margin), Row, Slot, Count);
     }
 
     inline FPlot LargeCityPlot(const FSettings& S, int Index)
@@ -131,7 +140,10 @@ namespace MedievalVillage::Layout
         {
             for (int Sector = 0; Sector < HarborSectorCount; ++Sector)
             {
-                Weights[Row * HarborSectorCount + Sector] = HarborRows[Row] * HarborRows[Row] * (HarborEdges[Sector + 1] - HarborEdges[Sector]);
+                const float Span = HarborEdges[Sector + 1] - HarborEdges[Sector];
+                const float Margin = HarborMargin(R, HarborRows[Row], Span, S.StreetWidth);
+                const float Available = HarborFanRange(S, Row, Sector, Margin).Available;
+                Weights[Row * HarborSectorCount + Sector] = HarborRows[Row] * HarborRows[Row] * Available;
             }
         }
         const FLargeSlot Slot = LargeSlot(Index - GridCount, FanCount, Weights, HarborRowCount * HarborSectorCount);
@@ -139,9 +151,10 @@ namespace MedievalVillage::Layout
         const int Sector = Slot.Cell % HarborSectorCount;
         const float Span = HarborEdges[Sector + 1] - HarborEdges[Sector];
         const float Margin = HarborMargin(R, HarborRows[Row], Span, S.StreetWidth);
-        const float Step = (Span - 2.0f * Margin) / static_cast<float>(Slot.Count);
-        float Radius = HarborRows[Row];
-        const float Angle = HarborFanAngle(S, Row, Sector, Margin, Slot.Slot, Slot.Count, Radius);
+        const FHarborFanRange Range = HarborFanRange(S, Row, Sector, Margin);
+        const float Step = Range.Available / static_cast<float>(Slot.Count);
+        const float Radius = HarborRows[Row];
+        const float Angle = HarborFanAngle(Range, Row, Slot.Slot, Slot.Count);
         const FVector3 Center = HarborPoint(R, Radius, Angle);
         const float Spacing = R * Radius * Step * Pi / 180.0f;
         const float Radial = R * 0.075f;

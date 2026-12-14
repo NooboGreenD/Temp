@@ -114,6 +114,24 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Architecture", meta = (DisplayName = "Street details", Tooltip = "Lamps, benches, signs, awnings and banners around default houses."))
     bool bIncludeStreetDetails = true;
 
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Detail", meta = (DisplayName = "Settlement density", ClampMin = "0", ClampMax = "2", UIMin = "0", UIMax = "2", Tooltip = "0 disables added yards and public furnishings; 1 is balanced; 2 fills available space more densely without blocking roads."))
+    float SettlementDensity = 1.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Detail", meta = (DisplayName = "Detail density", ClampMin = "0", ClampMax = "2", UIMin = "0", UIMax = "2", Tooltip = "Controls extra interior clutter, roof details and facade torches; 0 disables only these additions."))
+    float DetailDensity = 1.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Detail", meta = (DisplayName = "Courtyards and infill", Tooltip = "Sheds, side/rear yards, gardens and storage in available space. Props controls movable items; Fences controls yard fences."))
+    bool bIncludeCourtyards = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Detail", meta = (DisplayName = "Public street furniture", Tooltip = "Roadside curbs, lamps, benches, planters and plaza furnishings. Requires Roads; Props controls movable items."))
+    bool bIncludeStreetFurniture = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Detail", meta = (DisplayName = "Interior clutter", Tooltip = "Shelves, rugs, pottery and sacks in procedural houses. Requires Interiors and Props."))
+    bool bIncludeInteriorClutter = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Detail", meta = (DisplayName = "Roof details", Tooltip = "Dormers and vents on default pitched roofs. Requires Details; custom whole roofs and roof panels are not decorated."))
+    bool bIncludeRoofDetails = true;
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features", meta = (Tooltip = "Fortifications for city presets and fortress towns."))
     bool bIncludeCityWalls = true;
 

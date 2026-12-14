@@ -34,6 +34,12 @@ namespace MedievalVillage::Parameters
     inline const FName IncludeInteriors = TEXT("IncludeInteriors");
     inline const FName IncludeStreetDetails = TEXT("IncludeStreetDetails");
     inline const FName ArchitectureStyle = TEXT("ArchitectureStyle");
+    inline const FName SettlementDensity = TEXT("SettlementDensity");
+    inline const FName DetailDensity = TEXT("DetailDensity");
+    inline const FName IncludeCourtyards = TEXT("IncludeCourtyards");
+    inline const FName IncludeStreetFurniture = TEXT("IncludeStreetFurniture");
+    inline const FName IncludeInteriorClutter = TEXT("IncludeInteriorClutter");
+    inline const FName IncludeRoofDetails = TEXT("IncludeRoofDetails");
     inline const FName UseDefaultMaterials = TEXT("UseDefaultMaterials");
     inline const FName HouseMesh = TEXT("HouseMesh");
     inline const FName WallMesh = TEXT("WallMesh");
