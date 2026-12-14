@@ -676,8 +676,13 @@ namespace MedievalVillage::Layout
 
     inline float FitScale(float Scale, float Spacing, bool bRealistic = true)
     {
+        // 660 = the widest procedural frontage (640) plus the solver gap. The lot also carries its
+        // yard dressing ring (175 uu behind each flank) and the neighbour gap, so 300 uu of every
+        // spacing stays reserved for fences, sheds and side props instead of being absorbed by the
+        // house itself.
         const float Minimum = bRealistic ? 1.0f : 0.25f;
-        const float Maximum = Spacing / 420.0f < Minimum ? Minimum : Spacing / 420.0f;
+        const float Usable = Spacing - 300.0f;
+        const float Maximum = Usable / 660.0f < Minimum ? Minimum : Usable / 660.0f;
         return ClampFloat(Scale, Minimum, Maximum);
     }
 
@@ -1424,6 +1429,26 @@ namespace MedievalVillage::Layout
         return District >= 0 && District < 8 && S.DistrictHouseMeshes[District];
     }
 
+    // UE units are centimeters (1 uu = 1 cm): the default character capsule is
+    // ~192 cm tall and 84-96 cm wide, doorways must be ~110-140 x 210-230 and
+    // walls 300+. Houses are rectangular and human-scaled instead of cubes:
+    // frontage 540-640, depth 430-520, varied per house for silhouette rhythm.
+    // The shape depends only on the house index so every consumer (plot, item,
+    // separation) derives the same footprint.
+    inline int HouseShapeFor(int Index)
+    {
+        return Index < 0 ? 0 : (Index * 3) % 7;
+    }
+
+    inline void HouseShapeDims(int Index, float& Width, float& Depth)
+    {
+        static const float Widths[7] = {640.0f, 640.0f, 600.0f, 640.0f, 540.0f, 640.0f, 600.0f};
+        static const float Depths[7] = {460.0f, 460.0f, 520.0f, 460.0f, 430.0f, 440.0f, 460.0f};
+        const int Shape = HouseShapeFor(Index) % 7;
+        Width = Widths[Shape];
+        Depth = Depths[Shape];
+    }
+
     inline int HouseVariantFor(const FSettings& S, int Index, int District)
     {
         if (HasDistrictHouseMesh(S, District)) return -1;
@@ -1478,9 +1503,15 @@ namespace MedievalVillage::Layout
         const FVector3& Center = Plot.Center;
         const float Scale = Plot.Scale, Facing = Plot.Yaw;
         const int Floors = FloorsFor(S);
-        const float GroundHeight = Floors > 1 ? 265.0f : 250.0f + Unit(S.Seed, 2000 + Index) * 55.0f;
-        const float Height = (GroundHeight + static_cast<float>(Floors - 1) * 265.0f) * Scale;
-        const float Width = 400.0f * Scale, Depth = 350.0f * Scale;
+        // Unreal units are centimeters: 300-340 cm ground walls, 290 cm upper
+        // floors, and a rectangular human-scaled footprint (540-640 x 430-520)
+        // so the ~192 cm character capsule fits through a real doorway.
+        float ShapeWidth = 640.0f, ShapeDepth = 460.0f;
+        HouseShapeDims(Index, ShapeWidth, ShapeDepth);
+        const float FloorStep = 290.0f;
+        const float GroundHeight = Floors > 1 ? 300.0f : 300.0f + Unit(S.Seed, 2000 + Index) * 40.0f;
+        const float Height = (GroundHeight + static_cast<float>(Floors - 1) * FloorStep) * Scale;
+        const float Width = ShapeWidth * Scale, Depth = ShapeDepth * Scale;
         const bool bDistrictWhole = HasDistrictHouseMesh(S, HouseDistrict);
         const bool bWhole = HasWholeHouse(S, Index, HouseDistrict);
         const bool bModular = S.bHouseFloorWhole && !bDistrictWhole && (Floors > 1 || !bWhole);
@@ -1490,14 +1521,17 @@ namespace MedievalVillage::Layout
         const bool bBalcony = Style == EArchitectureStyle::Gothic || Style == EArchitectureStyle::Steampunk || (Style == EArchitectureStyle::TimberFrame && (Index % 3 != 1));
         if (bWhole && (!bModular || Floors == 1))
         {
-            EmitHouse(ERole::House, Center, {Scale, Scale, Scale}, 0.0f, Facing);
+            // The house mesh renders in scene units, so its scale carries the shape footprint
+            // (Width/100 x Depth/100 x Height/100) instead of the bare lot factor: a default cube
+            // then fills the 640 x 460 footprint, matching the fallback wall exactly.
+            EmitHouse(ERole::House, Center, {Width / 100.0f, Depth / 100.0f, Height / 100.0f}, 0.0f, Facing);
         }
         else
         {
             if (bModular)
             {
-                EmitHouse(ERole::House, Center, {Scale, Scale, Scale}, 0.0f, Facing);
-                for (int Floor = 1; Floor < Floors; ++Floor) EmitHouseLocal(ERole::HouseFloor, {0.0f, 0.0f, static_cast<float>(Floor) * 265.0f * Scale}, {Scale, Scale, Scale});
+                EmitHouse(ERole::House, Center, {Width / 100.0f, Depth / 100.0f, Height / 100.0f}, 0.0f, Facing);
+                for (int Floor = 1; Floor < Floors; ++Floor) EmitHouseLocal(ERole::HouseFloor, {0.0f, 0.0f, static_cast<float>(Floor) * FloorStep * Scale}, {Scale, Scale, Scale});
             }
             else EmitHouseLocal(ERole::Wall, {0.0f, 0.0f, Height * 0.5f}, {Width / 100.0f, Depth / 100.0f, Height / 100.0f});
 
@@ -1505,105 +1539,120 @@ namespace MedievalVillage::Layout
             {
                 for (int Floor = 0; Floor < Floors; ++Floor)
                 {
-                    const float FloorHeight = (Floor == 0 ? GroundHeight : 265.0f) * Scale;
-                    const float Z = (static_cast<float>(Floor) * 265.0f + (Floor == 0 ? GroundHeight * 0.5f : 132.5f)) * Scale;
-                    const FVector3 FrontScale{4.0f * Scale, 3.5f * Scale, FloorHeight / 100.0f};
+                    const float FloorHeight = (Floor == 0 ? GroundHeight : FloorStep) * Scale;
+                    const float Z = (static_cast<float>(Floor) * FloorStep + (Floor == 0 ? GroundHeight * 0.5f : FloorStep * 0.5f)) * Scale;
+                    const FVector3 FrontScale{ShapeWidth / 100.0f * Scale, ShapeDepth / 100.0f * Scale, FloorHeight / 100.0f};
                     EmitHouseLocal(Floor == 0 ? ERole::Facade : ERole::FacadeUpper, {0.0f, 0.0f, Z}, FrontScale);
-                    EmitHouseLocal(ERole::SideWall, {0.0f, 0.0f, Z}, {3.5f * Scale, 4.0f * Scale, FloorHeight / 100.0f}, 0.0f, -90.0f);
-                    EmitHouseLocal(ERole::SideWall, {0.0f, 0.0f, Z}, {3.5f * Scale, 4.0f * Scale, FloorHeight / 100.0f}, 0.0f, 90.0f);
-                    EmitHouseLocal(ERole::SideWall, {0.0f, 0.0f, Z}, {4.0f * Scale, 3.5f * Scale, FloorHeight / 100.0f}, 0.0f, 180.0f);
+                    EmitHouseLocal(ERole::SideWall, {0.0f, 0.0f, Z}, {ShapeDepth / 100.0f * Scale, ShapeWidth / 100.0f * Scale, FloorHeight / 100.0f}, 0.0f, -90.0f);
+                    EmitHouseLocal(ERole::SideWall, {0.0f, 0.0f, Z}, {ShapeDepth / 100.0f * Scale, ShapeWidth / 100.0f * Scale, FloorHeight / 100.0f}, 0.0f, 90.0f);
+                    EmitHouseLocal(ERole::SideWall, {0.0f, 0.0f, Z}, {ShapeWidth / 100.0f * Scale, ShapeDepth / 100.0f * Scale, FloorHeight / 100.0f}, 0.0f, 180.0f);
                 }
             }
 
             if (S.bHouseRoofWhole) EmitHouseLocal(ERole::HouseRoof, {0.0f, 0.0f, Height}, {Scale, Scale, Scale});
-            else if (IsLowlands(S.Format)) EmitHouseLocal(ERole::Roof, {0.0f, 0.0f, Height + 42.0f * Scale}, {(Width + 80.0f * Scale) / 100.0f, (Depth + 80.0f * Scale) / 100.0f, 1.35f * Scale});
+            else if (IsLowlands(S.Format)) EmitHouseLocal(ERole::Roof, {0.0f, 0.0f, Height + ShapeDepth * 0.12f * Scale}, {(Width + 80.0f * Scale) / 100.0f, (Depth + 80.0f * Scale) / 100.0f, 1.35f * Scale});
             else
             {
-                EmitHouseLocal(ERole::Roof, {0.0f, -82.0f * Scale, Height + 78.0f * Scale}, {4.45f * Scale, 2.25f * Scale, 0.25f * Scale}, 0.0f, 0.0f, -40.0f);
-                EmitHouseLocal(ERole::Roof, {0.0f, 82.0f * Scale, Height + 78.0f * Scale}, {4.45f * Scale, 2.25f * Scale, 0.25f * Scale}, 0.0f, 0.0f, 40.0f);
+                // Two pitched panels: the ridge runs along the frontage, so the
+                // rise and overhang follow the depth of this house's shape.
+                const float RoofY = ShapeDepth * 0.23429f * Scale;
+                const float RoofZ = Height + ShapeDepth * 0.22286f * Scale;
+                const float PanelX = ShapeWidth * 0.011125f * Scale;
+                const float PanelY = ShapeDepth * 0.0064286f * Scale;
+                EmitHouseLocal(ERole::Roof, {0.0f, -RoofY, RoofZ}, {PanelX, PanelY, 0.25f * Scale}, 0.0f, 0.0f, -40.0f);
+                EmitHouseLocal(ERole::Roof, {0.0f, RoofY, RoofZ}, {PanelX, PanelY, 0.25f * Scale}, 0.0f, 0.0f, 40.0f);
                 if (bFallback && !S.bWallMeshCustom)
                 {
-                    EmitHouseLocal(ERole::Gable, {196.0f * Scale, 0.0f, Height + 75.0f * Scale}, {0.08f * Scale, 3.5f * Scale, 1.5f * Scale});
-                    EmitHouseLocal(ERole::Gable, {-196.0f * Scale, 0.0f, Height + 75.0f * Scale}, {0.08f * Scale, 3.5f * Scale, 1.5f * Scale}, 0.0f, 180.0f);
+                    EmitHouseLocal(ERole::Gable, {ShapeWidth * 0.49f * Scale, 0.0f, Height + ShapeDepth * 0.21429f * Scale}, {0.08f * Scale, ShapeDepth / 100.0f * Scale, ShapeDepth * 0.0042857f * Scale});
+                    EmitHouseLocal(ERole::Gable, {-ShapeWidth * 0.49f * Scale, 0.0f, Height + ShapeDepth * 0.21429f * Scale}, {0.08f * Scale, ShapeDepth / 100.0f * Scale, ShapeDepth * 0.0042857f * Scale}, 0.0f, 180.0f);
                 }
             }
-            EmitHouseLocal(ERole::Timber, {0.0f, 0.0f, Height + 150.0f * Scale}, {4.50f * Scale, 0.17f * Scale, 0.17f * Scale});
+            EmitHouseLocal(ERole::Timber, {0.0f, 0.0f, Height + ShapeDepth * 0.42857f * Scale}, {ShapeWidth * 0.01125f * Scale, 0.17f * Scale, 0.17f * Scale});
 
             if (S.bDetails)
             {
                 if (S.bRoofDetails && S.DetailDensity > 0.0f && !S.bRoofMeshCustom && !IsLowlands(S.Format) && !S.bHouseRoofWhole)
                 {
-                    if (Index % 3 != 1 || S.DetailDensity >= 1.5f) EmitHouseLocal(ERole::RoofDormer, {75.0f * Scale, (Index % 2 ? -105.0f : 105.0f) * Scale, Height + 100.0f * Scale}, {0.82f * Scale, 0.82f * Scale, 0.82f * Scale}, 0.0f, Index % 2 ? -90.0f : 90.0f);
-                    if (S.DetailDensity >= 0.75f && (Index % 3 == 1 || Style == EArchitectureStyle::Steampunk || S.DetailDensity >= 1.5f)) EmitHouseLocal(ERole::RoofVent, {-115.0f * Scale, -45.0f * Scale, Height + 112.0f * Scale}, {0.55f * Scale, 0.55f * Scale, 0.65f * Scale});
-                    if (S.DetailDensity >= 1.5f && Index % 2 == 0) EmitHouseLocal(ERole::RoofDormer, {-95.0f * Scale, -105.0f * Scale, Height + 100.0f * Scale}, {0.72f * Scale, 0.72f * Scale, 0.72f * Scale}, 0.0f, -90.0f);
-                    if (S.DetailDensity >= 1.9f && Index % 2 == 0) EmitHouseLocal(ERole::RoofVent, {125.0f * Scale, 0.0f, Height + 112.0f * Scale}, {0.48f * Scale, 0.48f * Scale, 0.60f * Scale});
+                    if (Index % 3 != 1 || S.DetailDensity >= 1.5f) EmitHouseLocal(ERole::RoofDormer, {ShapeWidth * 0.1875f * Scale, (Index % 2 ? -ShapeDepth * 0.3f : ShapeDepth * 0.3f) * Scale, Height + ShapeDepth * 0.2857f * Scale}, {0.95f * Scale, 0.95f * Scale, 0.95f * Scale}, 0.0f, Index % 2 ? -90.0f : 90.0f);
+                    if (S.DetailDensity >= 0.75f && (Index % 3 == 1 || Style == EArchitectureStyle::Steampunk || S.DetailDensity >= 1.5f)) EmitHouseLocal(ERole::RoofVent, {-ShapeWidth * 0.2875f * Scale, -ShapeDepth * 0.1286f * Scale, Height + ShapeDepth * 0.32f * Scale}, {0.55f * Scale, 0.55f * Scale, 0.65f * Scale});
+                    if (S.DetailDensity >= 1.5f && Index % 2 == 0) EmitHouseLocal(ERole::RoofDormer, {-ShapeWidth * 0.2375f * Scale, -ShapeDepth * 0.3f * Scale, Height + ShapeDepth * 0.2857f * Scale}, {0.85f * Scale, 0.85f * Scale, 0.85f * Scale}, 0.0f, -90.0f);
+                    if (S.DetailDensity >= 1.9f && Index % 2 == 0) EmitHouseLocal(ERole::RoofVent, {ShapeWidth * 0.3125f * Scale, 0.0f, Height + ShapeDepth * 0.32f * Scale}, {0.48f * Scale, 0.48f * Scale, 0.60f * Scale});
                 }
                 if (bFallback && !S.bWallMeshCustom && S.DetailDensity >= 0.75f)
                 {
-                    EmitHouseLocal(ERole::WallTorch, {205.0f * Scale, (Index % 2 ? -127.0f : 127.0f) * Scale, 158.0f * Scale}, {0.48f * Scale, 0.48f * Scale, 0.65f * Scale});
-                    if (S.DetailDensity >= 1.5f) EmitHouseLocal(ERole::WallTorch, {205.0f * Scale, (Index % 2 ? 127.0f : -127.0f) * Scale, 158.0f * Scale}, {0.48f * Scale, 0.48f * Scale, 0.65f * Scale});
+                    EmitHouseLocal(ERole::WallTorch, {Width * 0.5f + 8.0f * Scale, (Index % 2 ? -ShapeDepth * 0.363f : ShapeDepth * 0.363f) * Scale, 175.0f * Scale}, {0.48f * Scale, 0.48f * Scale, 0.65f * Scale});
+                    if (S.DetailDensity >= 1.5f) EmitHouseLocal(ERole::WallTorch, {Width * 0.5f + 8.0f * Scale, (Index % 2 ? ShapeDepth * 0.363f : -ShapeDepth * 0.363f) * Scale, 175.0f * Scale}, {0.48f * Scale, 0.48f * Scale, 0.65f * Scale});
                 }
-                EmitHouseLocal(ERole::Door, {160.0f * Scale, -48.0f * Scale, 100.0f * Scale}, {0.10f * Scale, 0.80f * Scale, 2.0f * Scale}, 0.0f, 80.0f);
+                // The door leaf fills the facade arch: ~116-135 cm wide x ~246-279
+                // tall, so the 84-96 cm wide character capsule walks through.
+                const float DoorWidth = (0.26f * ShapeDepth - 4.0f) / 100.0f;
+                EmitHouseLocal(ERole::Door, {ShapeWidth * 0.4f * Scale, -ShapeDepth * 0.137f * Scale, 0.41f * GroundHeight * Scale}, {0.10f * Scale, DoorWidth * Scale, 0.82f * GroundHeight / 100.0f * Scale}, 0.0f, 80.0f);
                 for (int Floor = 0; Floor < Floors; ++Floor)
                 {
-                    const float Base = static_cast<float>(Floor) * 265.0f * Scale;
-                    const float WindowZ = Floor == 0 ? GroundHeight * 0.56f : 148.0f;
-                    EmitHouseLocal(ERole::Window, {198.0f * Scale, -91.0f * Scale, Base + WindowZ * Scale}, {0.10f * Scale, 0.60f * Scale, 0.80f * Scale});
-                    EmitHouseLocal(ERole::Window, {198.0f * Scale, 91.0f * Scale, Base + WindowZ * Scale}, {0.10f * Scale, 0.60f * Scale, 0.80f * Scale});
+                    const float FloorHeight = (Floor == 0 ? GroundHeight : FloorStep) * Scale;
+                    const float Base = static_cast<float>(Floor) * FloorStep * Scale;
+                    const float WindowZ = FloorHeight * 0.56f;
+                    const float FrontLeaf = (0.16f * ShapeDepth + 6.0f) / 100.0f;
+                    const float SideLeaf = (0.18f * ShapeWidth - 4.0f) / 100.0f;
+                    const float LeafHeight = (FloorHeight / 100.0f) * 0.32f - 0.04f;
+                    EmitHouseLocal(ERole::Window, {ShapeWidth * 0.495f * Scale, -ShapeDepth * 0.26f * Scale, Base + WindowZ}, {0.10f * Scale, FrontLeaf * Scale, LeafHeight * Scale});
+                    EmitHouseLocal(ERole::Window, {ShapeWidth * 0.495f * Scale, ShapeDepth * 0.26f * Scale, Base + WindowZ}, {0.10f * Scale, FrontLeaf * Scale, LeafHeight * Scale});
                     if (bFallback && !S.bWallMeshCustom)
                     {
-                        EmitHouseLocal(ERole::Window, {0.0f, -181.0f * Scale, Base + WindowZ * Scale}, {0.10f * Scale, 0.75f * Scale, 0.80f * Scale}, 0.0f, -90.0f);
-                        EmitHouseLocal(ERole::Window, {0.0f, 181.0f * Scale, Base + WindowZ * Scale}, {0.10f * Scale, 0.75f * Scale, 0.80f * Scale}, 0.0f, 90.0f);
-                        EmitHouseLocal(ERole::Window, {-207.0f * Scale, 0.0f, Base + WindowZ * Scale}, {0.10f * Scale, 0.70f * Scale, 0.80f * Scale}, 0.0f, 180.0f);
+                        EmitHouseLocal(ERole::Window, {0.0f, -(ShapeDepth * 0.5f + 6.0f) * Scale, Base + WindowZ}, {0.10f * Scale, SideLeaf * Scale, LeafHeight * Scale}, 0.0f, -90.0f);
+                        EmitHouseLocal(ERole::Window, {0.0f, (ShapeDepth * 0.5f + 6.0f) * Scale, Base + WindowZ}, {0.10f * Scale, SideLeaf * Scale, LeafHeight * Scale}, 0.0f, 90.0f);
+                        EmitHouseLocal(ERole::Window, {-(Width * 0.5f + 7.0f * Scale), 0.0f, Base + WindowZ}, {0.10f * Scale, SideLeaf * Scale, LeafHeight * Scale}, 0.0f, 180.0f);
                         if (Floor > 0)
                         {
                             if (bBalcony && Floor % 2 == 1)
                             {
-                                EmitHouseLocal(ERole::Door, {160.0f * Scale, -48.0f * Scale, Base + 100.0f * Scale}, {0.10f * Scale, 0.80f * Scale, 2.0f * Scale}, 0.0f, 80.0f);
-                                EmitHouseLocal(ERole::Balcony, {230.0f * Scale, 0.0f, Base + 65.0f * Scale}, {0.60f * Scale, 1.35f * Scale, 0.90f * Scale});
+                                EmitHouseLocal(ERole::Door, {ShapeWidth * 0.4f * Scale, -ShapeDepth * 0.137f * Scale, Base + 0.41f * FloorStep * Scale}, {0.10f * Scale, DoorWidth * Scale, 0.82f * FloorStep / 100.0f * Scale}, 0.0f, 80.0f);
+                                EmitHouseLocal(ERole::Balcony, {ShapeWidth * 0.575f * Scale, 0.0f, Base + 65.0f * Scale}, {0.75f * Scale, 1.70f * Scale, 1.0f * Scale});
                             }
-                            else EmitHouseLocal(ERole::Window, {196.0f * Scale, 0.0f, Base + 107.0f * Scale}, {0.10f * Scale, 1.10f * Scale, 2.10f * Scale});
+                            else EmitHouseLocal(ERole::Window, {ShapeWidth * 0.49f * Scale, 0.0f, Base + 0.41f * FloorStep * Scale}, {0.10f * Scale, DoorWidth * Scale, 0.82f * FloorStep / 100.0f * Scale});
                         }
                     }
                 }
-                if (bFallback && !S.bWallMeshCustom && !IsLowlands(S.Format) && !S.bHouseRoofWhole) EmitHouseLocal(ERole::Window, {205.0f * Scale, 0.0f, Height + 75.0f * Scale}, {0.10f * Scale, 0.35f * Scale, 0.45f * Scale});
-                EmitHouseLocal(ERole::Chimney, {-80.0f * Scale, 35.0f * Scale, Height + 95.0f * Scale}, {0.55f * Scale, 0.55f * Scale, 1.6f * Scale});
+                if (bFallback && !S.bWallMeshCustom && !IsLowlands(S.Format) && !S.bHouseRoofWhole) EmitHouseLocal(ERole::Window, {Width * 0.5f + 8.0f * Scale, 0.0f, Height + ShapeDepth * 0.21429f * Scale}, {0.10f * Scale, 0.45f * Scale, 0.55f * Scale});
+                EmitHouseLocal(ERole::Chimney, {-ShapeWidth * 0.2f * Scale, ShapeDepth * 0.1f * Scale, Height + ShapeDepth * 0.2714f * Scale}, {0.60f * Scale, 0.60f * Scale, 2.0f * Scale});
             }
         }
 
-        if (bFallback) EmitHouseLocal(ERole::Foundation, {0.0f, 0.0f, 4.0f * Scale}, {4.0f * Scale, 3.5f * Scale, 0.15f * Scale});
+        if (bFallback) EmitHouseLocal(ERole::Foundation, {0.0f, 0.0f, 4.0f * Scale}, {ShapeWidth / 100.0f * Scale, ShapeDepth / 100.0f * Scale, 0.18f * Scale});
         if (bFallback && S.bInteriors)
         {
-            EmitHouseLocal(ERole::InteriorCeiling, {0.0f, 0.0f, Height - 6.0f * Scale}, {3.9f * Scale, 3.4f * Scale, 0.12f * Scale});
-            for (int Floor = 1; Floor < Floors; ++Floor) EmitHouseLocal(ERole::InteriorFloor, {0.0f, 0.0f, static_cast<float>(Floor) * 265.0f * Scale}, {3.9f * Scale, 3.4f * Scale, 0.12f * Scale});
-            for (int Floor = 0; Floor + 1 < Floors; ++Floor) EmitHouseLocal(ERole::Stair, {-86.0f * Scale, -87.5f * Scale, (132.5f + static_cast<float>(Floor) * 265.0f) * Scale}, {1.32f * Scale, 1.05f * Scale, 2.65f * Scale});
-            for (int Floor = 1; Floor < Floors; ++Floor) EmitHouseLocal(ERole::Partition, {20.0f * Scale, 0.0f, (static_cast<float>(Floor) * 265.0f + 132.5f) * Scale}, {0.08f * Scale, 2.8f * Scale, 2.65f * Scale});
+            EmitHouseLocal(ERole::InteriorCeiling, {0.0f, 0.0f, Height - 6.0f * Scale}, {(ShapeWidth - 10.0f) / 100.0f * Scale, (ShapeDepth - 10.0f) / 100.0f * Scale, 0.12f * Scale});
+            for (int Floor = 1; Floor < Floors; ++Floor) EmitHouseLocal(ERole::InteriorFloor, {0.0f, 0.0f, static_cast<float>(Floor) * FloorStep * Scale}, {(ShapeWidth - 10.0f) / 100.0f * Scale, (ShapeDepth - 10.0f) / 100.0f * Scale, 0.12f * Scale});
+            for (int Floor = 0; Floor + 1 < Floors; ++Floor) EmitHouseLocal(ERole::Stair, {-ShapeWidth * 0.25f * Scale, -ShapeDepth * 0.25f * Scale, (FloorStep * 0.5f + static_cast<float>(Floor) * FloorStep) * Scale}, {1.60f * Scale, 1.20f * Scale, FloorStep / 100.0f * Scale});
+            for (int Floor = 1; Floor < Floors; ++Floor) EmitHouseLocal(ERole::Partition, {ShapeWidth * 0.05f * Scale, 0.0f, (static_cast<float>(Floor) * FloorStep + FloorStep * 0.5f) * Scale}, {0.08f * Scale, (ShapeDepth - 60.0f) / 100.0f * Scale, FloorStep / 100.0f * Scale});
             if (S.bProps)
             {
                 for (int Floor = 0; Floor < Floors; ++Floor)
                 {
-                    const float Base = static_cast<float>(Floor) * 265.0f * Scale;
+                    const float Base = static_cast<float>(Floor) * FloorStep * Scale;
                     const float FloorZ = Base + 10.0f * Scale;
+                    // Real-world furniture sizes stay human-scaled; only the
+                    // placement spreads out over the larger rooms.
                     if (Floor == 0)
                     {
-                        EmitHouseLocal(ERole::Table, {25.0f * Scale, 65.0f * Scale, FloorZ + 42.0f * Scale}, {1.05f * Scale, 0.75f * Scale, 0.84f * Scale});
-                        EmitHouseLocal(ERole::Chair, {82.0f * Scale, 65.0f * Scale, FloorZ + 35.0f * Scale}, {0.55f * Scale, 0.55f * Scale, 0.70f * Scale}, 0.0f, 180.0f);
-                        EmitHouseLocal(ERole::Chair, {-35.0f * Scale, 65.0f * Scale, FloorZ + 35.0f * Scale}, {0.55f * Scale, 0.55f * Scale, 0.70f * Scale});
+                        EmitHouseLocal(ERole::Table, {40.0f * Scale, 85.0f * Scale, FloorZ + 42.0f * Scale}, {1.05f * Scale, 0.75f * Scale, 0.84f * Scale});
+                        EmitHouseLocal(ERole::Chair, {131.0f * Scale, 85.0f * Scale, FloorZ + 35.0f * Scale}, {0.55f * Scale, 0.55f * Scale, 0.70f * Scale}, 0.0f, 180.0f);
+                        EmitHouseLocal(ERole::Chair, {-56.0f * Scale, 85.0f * Scale, FloorZ + 35.0f * Scale}, {0.55f * Scale, 0.55f * Scale, 0.70f * Scale});
                     }
                     else
                     {
-                        EmitHouseLocal(ERole::Bed, {-95.0f * Scale, 80.0f * Scale, FloorZ + 35.0f * Scale}, {1.45f * Scale, 0.85f * Scale, 0.70f * Scale});
-                        EmitHouseLocal(ERole::Table, {85.0f * Scale, 75.0f * Scale, FloorZ + 42.0f * Scale}, {0.75f * Scale, 0.60f * Scale, 0.84f * Scale});
-                        EmitHouseLocal(ERole::Chair, {130.0f * Scale, 75.0f * Scale, FloorZ + 35.0f * Scale}, {0.50f * Scale, 0.50f * Scale, 0.70f * Scale}, 0.0f, 180.0f);
+                        EmitHouseLocal(ERole::Bed, {-152.0f * Scale, 105.0f * Scale, FloorZ + 35.0f * Scale}, {1.45f * Scale, 0.85f * Scale, 0.70f * Scale});
+                        EmitHouseLocal(ERole::Table, {136.0f * Scale, 98.0f * Scale, FloorZ + 42.0f * Scale}, {0.75f * Scale, 0.60f * Scale, 0.84f * Scale});
+                        EmitHouseLocal(ERole::Chair, {208.0f * Scale, 98.0f * Scale, FloorZ + 35.0f * Scale}, {0.50f * Scale, 0.50f * Scale, 0.70f * Scale}, 0.0f, 180.0f);
                     }
-                    if (Floor == 0) EmitHouseLocal(ERole::Hearth, {-135.0f * Scale, 105.0f * Scale, FloorZ + 55.0f * Scale}, {0.80f * Scale, 0.75f * Scale, 1.10f * Scale});
+                    if (Floor == 0) EmitHouseLocal(ERole::Hearth, {-216.0f * Scale, 138.0f * Scale, FloorZ + 55.0f * Scale}, {0.80f * Scale, 0.75f * Scale, 1.10f * Scale});
                     if (S.bInteriorClutter && S.DetailDensity > 0.0f)
                     {
-                        EmitHouseLocal(ERole::Shelf, {-155.0f * Scale, -5.0f * Scale, FloorZ + 46.0f * Scale}, {0.65f * Scale, 0.90f * Scale, 0.92f * Scale});
-                        if (S.DetailDensity >= 0.5f) EmitHouseLocal(ERole::Rug, {65.0f * Scale, -65.0f * Scale, FloorZ + 1.0f * Scale}, {1.10f * Scale, 0.70f * Scale, 0.10f * Scale});
-                        if (S.DetailDensity >= 1.0f) EmitHouseLocal(ERole::Pottery, {-175.0f * Scale, -140.0f * Scale, FloorZ + 22.0f * Scale}, {0.45f * Scale, 0.45f * Scale, 0.44f * Scale});
-                        if (S.DetailDensity >= 1.5f) EmitHouseLocal(ERole::Sack, {145.0f * Scale, 135.0f * Scale, FloorZ + 28.0f * Scale}, {0.52f * Scale, 0.52f * Scale, 0.56f * Scale});
-                        if (S.DetailDensity >= 1.9f) EmitHouseLocal(ERole::Sack, {145.0f * Scale, -130.0f * Scale, FloorZ + 28.0f * Scale}, {0.48f * Scale, 0.48f * Scale, 0.56f * Scale});
+                        EmitHouseLocal(ERole::Shelf, {-248.0f * Scale, -7.0f * Scale, FloorZ + 46.0f * Scale}, {0.65f * Scale, 0.90f * Scale, 0.92f * Scale});
+                        if (S.DetailDensity >= 0.5f) EmitHouseLocal(ERole::Rug, {104.0f * Scale, -85.0f * Scale, FloorZ + 1.0f * Scale}, {1.10f * Scale, 0.70f * Scale, 0.10f * Scale});
+                        if (S.DetailDensity >= 1.0f) EmitHouseLocal(ERole::Pottery, {-260.0f * Scale, -160.0f * Scale, FloorZ + 22.0f * Scale}, {0.45f * Scale, 0.45f * Scale, 0.44f * Scale});
+                        if (S.DetailDensity >= 1.5f) EmitHouseLocal(ERole::Sack, {232.0f * Scale, 160.0f * Scale, FloorZ + 28.0f * Scale}, {0.52f * Scale, 0.52f * Scale, 0.56f * Scale});
+                        if (S.DetailDensity >= 1.9f) EmitHouseLocal(ERole::Sack, {232.0f * Scale, -155.0f * Scale, FloorZ + 28.0f * Scale}, {0.48f * Scale, 0.48f * Scale, 0.56f * Scale});
                     }
                 }
             }
@@ -1616,12 +1665,12 @@ namespace MedievalVillage::Layout
         }
         if (S.bStreetDetails && bFallback)
         {
-            EmitHouseLocal(ERole::Paving, {250.0f * Scale, 0.0f, 3.0f}, {1.2f * Scale, 1.1f * Scale, 0.10f});
-            if (Index % 3 == 0) EmitHouseLocal(ERole::Lantern, {235.0f * Scale, -155.0f * Scale, 125.0f * Scale}, {0.75f * Scale, 0.75f * Scale, 2.5f * Scale});
-            if (Index % 4 == 1) EmitHouseLocal(ERole::Bench, {240.0f * Scale, 175.0f * Scale, 35.0f * Scale}, {0.85f * Scale, 0.65f * Scale, 0.70f * Scale});
-            if (Index % 4 == 2 || Type == EDistrictType::Market || Type == EDistrictType::Harbor) EmitHouseLocal(ERole::Sign, {205.0f * Scale, -175.0f * Scale, 210.0f * Scale}, {0.75f * Scale, 0.75f * Scale, 0.65f * Scale});
-            if (Index % 5 == 3 || Type == EDistrictType::Market) EmitHouseLocal(ERole::Awning, {230.0f * Scale, 0.0f, 110.0f * Scale}, {0.80f * Scale, 1.50f * Scale, 2.2f * Scale});
-            if (Type == EDistrictType::Noble || Type == EDistrictType::Religious || Type == EDistrictType::Military || (Style == EArchitectureStyle::Gothic && Index % 4 == 0)) EmitHouseLocal(ERole::Banner, {210.0f * Scale, 140.0f * Scale, 210.0f * Scale}, {0.50f * Scale, 0.65f * Scale, 1.20f * Scale});
+            EmitHouseLocal(ERole::Paving, {Width * 0.5f + 80.0f * Scale, 0.0f, 3.0f}, {1.5f * Scale, 1.4f * Scale, 0.10f});
+            if (Index % 3 == 0) EmitHouseLocal(ERole::Lantern, {Width * 0.5f + 56.0f * Scale, -ShapeDepth * 0.44f * Scale, 140.0f * Scale}, {0.75f * Scale, 0.75f * Scale, 2.5f * Scale});
+            if (Index % 4 == 1) EmitHouseLocal(ERole::Bench, {Width * 0.5f + 60.0f * Scale, (ShapeDepth * 0.5f + 10.0f) * Scale, 35.0f * Scale}, {0.95f * Scale, 0.65f * Scale, 0.70f * Scale});
+            if (Index % 4 == 2 || Type == EDistrictType::Market || Type == EDistrictType::Harbor) EmitHouseLocal(ERole::Sign, {Width * 0.5f + 8.0f * Scale, -(ShapeDepth * 0.5f + 10.0f) * Scale, 230.0f * Scale}, {0.75f * Scale, 0.75f * Scale, 0.65f * Scale});
+            if (Index % 5 == 3 || Type == EDistrictType::Market) EmitHouseLocal(ERole::Awning, {Width * 0.5f + 50.0f * Scale, 0.0f, 125.0f * Scale}, {1.0f * Scale, 1.9f * Scale, 2.4f * Scale});
+            if (Type == EDistrictType::Noble || Type == EDistrictType::Religious || Type == EDistrictType::Military || (Style == EArchitectureStyle::Gothic && Index % 4 == 0)) EmitHouseLocal(ERole::Banner, {Width * 0.5f + 10.0f * Scale, ShapeDepth * 0.4f * Scale, 230.0f * Scale}, {0.50f * Scale, 0.65f * Scale, 1.20f * Scale});
         }
     }
 

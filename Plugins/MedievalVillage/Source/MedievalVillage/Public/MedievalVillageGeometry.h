@@ -364,7 +364,8 @@ namespace MedievalVillage::Geometry
     {
         const EMaterial Wall = Style == 2 || Style == 3 ? EMaterial::Stone : EMaterial::Plaster;
         const FArchOpening WindowArch{0,12,23,12};
-        WallPanel(B,44,50,-50,50,-50,50,{{-13,13,-10,22}},Wall,Style == 2 ? &WindowArch : nullptr);
+        // Side windows are 18% of the wall length (97-115 cm on procedural widths).
+        WallPanel(B,44,50,-50,50,-50,50,{{-9,9,-10,22}},Wall,Style == 2 ? &WindowArch : nullptr);
         B.Box(50,-50,-50,53,50,-43,EMaterial::Stone);
         B.Box(50,-50,43,53,50,50,Style == 3 ? EMaterial::Metal : EMaterial::Wood);
         B.Box(50,-50,-50,53,-44,50,Style == 3 ? EMaterial::Metal : EMaterial::Wood);
@@ -391,8 +392,10 @@ namespace MedievalVillage::Geometry
     {
         const EMaterial Wall = Style == 2 || Style == 3 ? EMaterial::Stone : EMaterial::Plaster;
         std::vector<FOpening> Holes{{-34,-18,-10,22},{18,34,-10,22}};
-        Holes.push_back({-16,16,-50,32});
-        const FArchOpening DoorArch{0,16,32,bGround ? 11.0f : 8.0f};
+        // The door arch is 26% of the facade length:112-135 cm on the
+        // procedural depths, wide enough for the ~90 cm character capsule.
+        Holes.push_back({-13,13,-50,32});
+        const FArchOpening DoorArch{0,13,32,bGround ? 11.0f : 8.0f};
         WallPanel(B,44,50,-50,50,-50,50,Holes,Wall,Style == 2 ? &DoorArch : nullptr);
         B.Box(50,-50,-50,53,-16,-43,EMaterial::Stone); B.Box(50,16,-50,53,50,-43,EMaterial::Stone);
         B.Box(50,-50,43,53,50,50,Style == 3 ? EMaterial::Metal : EMaterial::Wood);

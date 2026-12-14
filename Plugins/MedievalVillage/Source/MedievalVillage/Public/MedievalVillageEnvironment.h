@@ -306,12 +306,14 @@ namespace MedievalVillage::Layout
 
     inline float HouseFront(const FItem& Primary)
     {
-        return Primary.Role == ERole::House ? Primary.Scale.X * 400.0f : Primary.Scale.X * 100.0f;
+        // Every primary house item (whole mesh, modular plate or fallback wall) stores its
+        // footprint in scene units: Scale.X == Width / 100 * lot factor.
+        return Primary.Scale.X * 100.0f;
     }
 
     inline float HouseSide(const FItem& Primary)
     {
-        return Primary.Role == ERole::House ? Primary.Scale.Y * 350.0f : Primary.Scale.Y * 100.0f;
+        return Primary.Scale.Y * 100.0f;
     }
 
     // Signed separation on the separating axes of two yaw-rotated house footprints.
@@ -773,7 +775,11 @@ namespace MedievalVillage::Layout
         {
             const int Index = Primary.HouseIndex;
             Items.erase(std::remove_if(Items.begin(), Items.end(), [Index](const FItem& Item) { return Item.HouseIndex == Index && Item.Role != ERole::Stilt; }), Items.end());
-            const float Scale = Primary.Role == ERole::House ? Primary.Scale.X : Primary.Scale.X / 4.0f;
+            float ShapeWidth = 640.0f, ShapeDepth = 460.0f;
+            HouseShapeDims(Primary.HouseIndex, ShapeWidth, ShapeDepth);
+            // Primary houses carry the footprint in scene units (Scale.X == Width/100 * lot
+            // factor), so the bare lot factor is what BuildHouse needs to rebuild the parts.
+            const float Scale = Primary.Scale.X / (ShapeWidth * 0.01f);
             const FPlot Plot{Primary.HouseAnchor, Primary.Yaw, Scale, Primary.District};
             int Serial = 0;
             BuildHouse(S, Plot, Index, [&](ERole Role, const FVector3& Location, const FVector3& ItemScale, float Pitch, float Yaw, float Roll, int District, int HouseIndex, const FVector3& Anchor)
@@ -793,7 +799,7 @@ namespace MedievalVillage::Layout
         {
             if (IsPrimaryHouse(Item.Role))
             {
-                if (Distance2D(P, Item.HouseAnchor) < Clearance + std::max(Item.Scale.X, Item.Scale.Y) * (Item.Role == ERole::House ? 200.0f : 50.0f)) return true;
+                if (Distance2D(P, Item.HouseAnchor) < Clearance + std::max(Item.Scale.X, Item.Scale.Y) * 50.0f) return true;
             }
             else if (IsTreeObstacle(Item.Role) && DistanceToItem(P, Item) < Clearance) return true;
         }
@@ -1315,7 +1321,7 @@ namespace MedievalVillage::Layout
                 }
                 else if (IsPrimaryHouse(Item.Role) && Item.HouseIndex >= 0)
                 {
-                    const float Radius = std::max(Item.Scale.X, Item.Scale.Y) * (Item.Role == ERole::House ? 200.0f : 50.0f) + S.BuildingPadRadius + S.DeformationBlendWidth;
+                    const float Radius = std::max(Item.Scale.X, Item.Scale.Y) * 50.0f + S.BuildingPadRadius + S.DeformationBlendWidth;
                     Add(Items, Index, Item.HouseAnchor, Item.HouseAnchor, Radius);
                 }
             }
@@ -1407,8 +1413,10 @@ namespace MedievalVillage::Layout
             else if (bPads && IsPrimaryHouse(Item.Role) && Item.HouseIndex >= 0)
             {
                 const FVector3 Local = RotateLocal(Subtract(P, Item.HouseAnchor), -Item.Yaw);
-                const float Width = Item.Role == ERole::House ? 400.0f * Item.Scale.X : Item.Scale.X * 100.0f;
-                const float Depth = Item.Role == ERole::House ? 350.0f * Item.Scale.Y : Item.Scale.Y * 100.0f;
+                float ShapeWidth = 640.0f, ShapeDepth = 460.0f;
+                HouseShapeDims(Item.HouseIndex, ShapeWidth, ShapeDepth);
+                const float Width = Item.Scale.X * 100.0f;
+                const float Depth = Item.Scale.Y * 100.0f;
                 const float DX = std::max(0.0f, std::abs(Local.X) - Width * 0.5f);
                 const float DY = std::max(0.0f, std::abs(Local.Y) - Depth * 0.5f);
                 const float Distance = std::sqrt(DX * DX + DY * DY);

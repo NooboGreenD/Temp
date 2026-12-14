@@ -779,14 +779,15 @@ namespace
 
     void TestHouseSeparation()
     {
-        L::FItem A{L::ERole::House, {}, {1.0f, 1.0f, 1.0f}, 0.0f, 0.0f, 0.0f, 1, 0, 0, {}};
-        L::FItem B{L::ERole::House, {390.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, 0.0f, 0.0f, 0.0f, 2, 0, 1, {390.0f, 0.0f, 0.0f}};
+        // Primary houses store the footprint in scene units: 640 x 460 at lot factor 1.
+        L::FItem A{L::ERole::House, {}, {6.4f, 4.6f, 2.9f}, 0.0f, 0.0f, 0.0f, 1, 0, 0, {}};
+        L::FItem B{L::ERole::House, {630.0f, 0.0f, 0.0f}, {6.4f, 4.6f, 2.9f}, 0.0f, 0.0f, 0.0f, 2, 0, 1, {630.0f, 0.0f, 0.0f}};
         Expect(Close(L::HouseSeparation(A, B), -10.0f) && Close(FootprintGap(A, B), -10.0f), "axis-aligned house separation reports shallowest penetration");
-        B.HouseAnchor = {420.0f, 0.0f, 0.0f};
+        B.HouseAnchor = {660.0f, 0.0f, 0.0f};
         Expect(L::HouseSeparation(A, B) > 0.0f, "axis-aligned house separation detects a clear gap");
         B.HouseAnchor = {300.0f, 300.0f, 0.0f}; B.Yaw = 45.0f;
         Expect(L::HouseSeparation(A, B) < 0.0f && FootprintGap(A, B) < 0.0f, "rotated house footprints detect corner overlap");
-        B.HouseAnchor = {500.0f, 500.0f, 0.0f};
+        B.HouseAnchor = {600.0f, 600.0f, 0.0f};
         Expect(L::HouseSeparation(A, B) > 0.0f && FootprintGap(A, B) > 0.0f, "rotated house footprints detect diagonal clearance");
 
         L::FSettings S; S.Format = L::EFormat::VillageRiver;
@@ -921,8 +922,13 @@ namespace
                 ++Counts[Item.HouseIndex];
                 const auto House = std::find_if(Values.begin(), Values.end(), [&](const L::FItem& Other) { return L::IsPrimaryHouse(Other.Role) && Other.HouseIndex == Item.HouseIndex; });
                 if (House == Values.end()) { bMatch = false; continue; }
-                const float Scale = House->Role == L::ERole::House ? House->Scale.X : House->Scale.X / 4.0f;
-                bMatch = bMatch && Same(Item.HouseAnchor, House->HouseAnchor) && Close(Item.Location.Z, 70.0f) && Close(Item.Scale.X, 0.28f * Scale) && Close(Item.Scale.Y, 0.28f * Scale) && Close(L::Distance2D(Item.Location, House->HouseAnchor), std::sqrt(110.0f * 110.0f + 85.0f * 85.0f) * Scale, 0.01f);
+                float ShapeWidth = 640.0f, ShapeDepth = 460.0f;
+                L::HouseShapeDims(House->HouseIndex, ShapeWidth, ShapeDepth);
+                // Whole-house and wall items both encode the footprint in scene units
+                // (Scale.X == Width/100 * lot factor), so the lot factor is Width/100 removed here.
+                const float Scale = House->Scale.X / (ShapeWidth * 0.01f);
+                const float ExpectedOffset = std::sqrt((ShapeWidth * 0.5f - 90.0f) * (ShapeWidth * 0.5f - 90.0f) + (ShapeDepth * 0.5f - 90.0f) * (ShapeDepth * 0.5f - 90.0f)) * Scale;
+                bMatch = bMatch && Same(Item.HouseAnchor, House->HouseAnchor) && Close(Item.Location.Z, 70.0f) && Close(Item.Scale.X, 0.28f * Scale) && Close(Item.Scale.Y, 0.28f * Scale) && Close(L::Distance2D(Item.Location, House->HouseAnchor), ExpectedOffset, 0.01f);
             }
             return bMatch && std::all_of(Counts.begin(), Counts.end(), [](int Value) { return Value == 4; });
         };
@@ -1069,7 +1075,7 @@ namespace
         for (const L::FItem& Item : City) if (Item.HouseIndex >= 0) Expect(Item.Architecture == L::EArchitectureStyle::Gothic, "explicit architecture style applies to every house part");
         const auto Door = std::find_if(City.begin(),City.end(),[](const L::FItem& Item) { return Item.Role == L::ERole::Door && Item.HouseIndex >= 0; });
         const auto Wall = std::find_if(City.begin(),City.end(),[](const L::FItem& Item) { return Item.Role == L::ERole::Wall && Item.HouseIndex >= 0; });
-        Expect(Door != City.end() && Wall != City.end() && Close(Door->Scale.Z,2.0f) && Close(Door->Yaw-Wall->Yaw,80.0f,0.01f), "door is open at an angle to the house facade");
+        Expect(Door != City.end() && Wall != City.end() && Close(Door->Scale.Z,2.46f) && Close(Door->Yaw-Wall->Yaw,80.0f,0.01f), "door is open at an angle to the house facade");
         S.bProps = false; const std::vector<L::FItem> NoCityProps = Build(S);
         Expect(Count(NoCityProps,L::ERole::Partition) == 2 && Count(NoCityProps,L::ERole::Stair) == 2 && Count(NoCityProps,L::ERole::Bed) == 0, "interior partitions and stairs are structural and independent of props");
         S.bProps = true;
@@ -1108,7 +1114,7 @@ namespace
             if (Item.Role == L::ERole::Shelf || Item.Role == L::ERole::Rug || Item.Role == L::ERole::Pottery) return true;
             if (Item.Role != L::ERole::Sack || Item.bYardDressing) return false;
             const L::FVector3 Local = L::RotateLocal(L::Subtract(Item.Location, Item.HouseAnchor), -Item.Yaw);
-            return std::abs(Local.X) < 190.0f && std::abs(Local.Y) < 165.0f;
+            return std::abs(Local.X) < 310.0f && std::abs(Local.Y) < 205.0f;
         }));
     }
 
@@ -1257,25 +1263,25 @@ namespace
         Expect(bYawChanged, "seed varies the orientation of square yard props with fixed plots");
 
         S = {}; S.bRoads = false; S.bStreetFurniture = false; S.bFences = false; S.bProps = false; S.SettlementDensity = 0.1f;
-        L::FItem House; House.Role = L::ERole::House; House.HouseIndex = 0;
-        L::FItem Blocker; Blocker.Role = L::ERole::Crate; Blocker.Location = {-340.0f,0.0f,0.0f}; Blocker.Scale = {0.6f,0.6f,0.6f};
+        L::FItem House; House.Role = L::ERole::House; House.HouseIndex = 0; House.Scale = {6.4f, 4.6f, 2.9f}; // 640 x 460 footprint in scene units
+        L::FItem Blocker; Blocker.Role = L::ERole::Crate; Blocker.Location = {-460.0f,0.0f,0.0f}; Blocker.Scale = {0.6f,0.6f,0.6f};
         std::vector<L::FItem> Manual{House,Blocker}; L::BuildDressing(S,Manual);
         const auto Shed = std::find_if(Manual.begin(),Manual.end(),[](const L::FItem& Item) { return Item.Role == L::ERole::Shed; });
         Expect(Shed != Manual.end(), "a blocked rear yard candidate tries the adjacent free space");
         if (Shed != Manual.end())
         {
-            Expect(Close(Shed->Location.X,-340.0f) && Close(std::abs(Shed->Location.Y),140.0f), "rear yard fallback stays behind the house and mirrors the blocked position");
+            Expect(Close(Shed->Location.X,-544.0f) && Close(std::abs(Shed->Location.Y),224.0f), "rear yard fallback stays behind the house and mirrors the blocked position");
             Expect(!L::DressingHits(L::DressingShape(Blocker),Shed->Location,80.0f) && !L::DressingHits(L::DressingShape(House),Shed->Location,0.0f), "rear yard fallback clears both blocker and house");
             Expect(Close(Shed->Yaw,180.0f), "shed doorway faces away from its house");
         }
-        L::FItem Left = Blocker, Right = Blocker; Left.Location.Y = -140.0f; Right.Location.Y = 140.0f;
+        L::FItem Left = Blocker, Right = Blocker; Left.Location.Y = -224.0f; Right.Location.Y = 224.0f;
         Manual = {House,Blocker,Left,Right}; L::BuildDressing(S,Manual);
         Expect(Count(Manual,L::ERole::Shed) == 0, "yard fallback does not force an item into occupied alternatives");
 
-        S.bFences = true; Blocker.Location = {-65.0f,350.0f,0.0f}; Manual = {House,Blocker}; L::BuildDressing(S,Manual);
+        S.bFences = true; Blocker.Location = {-65.0f,405.0f,0.0f}; Manual = {House,Blocker}; L::BuildDressing(S,Manual);
         const auto Fence = std::find_if(Manual.begin(),Manual.end(),[](const L::FItem& Item) { return Item.Role == L::ERole::YardFence; });
         Expect(Fence != Manual.end(), "a blocked yard fence tries the opposite side");
-        if (Fence != Manual.end()) Expect(Close(Fence->Location.X,-65.0f) && Close(Fence->Location.Y,-350.0f) && !L::DressingHits(L::DressingShape(Blocker),Fence->Location,62.5f), "yard fence fallback preserves the footprint and clears the blocker");
+        if (Fence != Manual.end()) Expect(Close(Fence->Location.X,-104.0f) && Close(Fence->Location.Y,-510.0f) && !L::DressingHits(L::DressingShape(Blocker),Fence->Location,62.5f), "yard fence fallback preserves the footprint and clears the blocker");
 
         const std::vector<float> Low = L::DressingRoadSamples(10000.0f,0.5f), Balanced = L::DressingRoadSamples(10000.0f,1.0f), High = L::DressingRoadSamples(10000.0f,1.5f), Max = L::DressingRoadSamples(10000.0f,2.0f);
         Expect(Low.size() < Balanced.size() && Balanced.size() < High.size() && High.size() < Max.size(), "road sample tiers strictly increase density");
