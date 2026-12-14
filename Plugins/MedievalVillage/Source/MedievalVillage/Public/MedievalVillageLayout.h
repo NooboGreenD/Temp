@@ -293,6 +293,9 @@ namespace MedievalVillage::Layout
 
     inline float DefaultRadius(EFormat Format)
     {
+        // 640-wide footprints need an annulus the 1800/2400 uu towns cannot
+        // hold: 48 ring slots with 671 uu radial band gaps need this ring.
+        if (Format == EFormat::VillageHill || Format == EFormat::VillageSteppeMill || Format == EFormat::VillageMarsh) return 3600.0f;
         if (IsVillage(Format)) return 1800.0f;
         if (IsTown(Format)) return 3200.0f;
         if (IsLargeCityFormat(Format)) return LargeCityRadius;
@@ -718,7 +721,10 @@ namespace MedievalVillage::Layout
         if (Count <= 0 || Index < 0 || Index >= Count) return {};
         const int Side = GridSide(Count, bIndustrial);
         const int Mid = Side / 2;
-        const float Step = Radius * 1.68f / static_cast<float>(Side - 1);
+        // A side that would squeeze the step under the 665 uu solver pitch
+        // grows the span instead: the grid already reaches past the radius
+        // on the diagonal, so the corners keep their room.
+        const float Step = std::max(Radius * 1.68f / static_cast<float>(Side - 1), 665.0f);
         int Current = 0;
         for (int Row = 0; Row < Side; ++Row)
         {
@@ -749,40 +755,41 @@ namespace MedievalVillage::Layout
 
     inline int MarshRings(int Count)
     {
-        return Count > 24 ? 3 : (Count > 16 ? 2 : 1);
+        // Four rings past 32: the 640-wide footprints cap each band at
+        // 8 + 14 + 21 + 27 slots around the 3600 uu marsh.
+        return Count > 32 ? 4 : (Count > 24 ? 3 : (Count > 16 ? 2 : 1));
     }
 
     inline float MarshRingRadius(int Ring, int Rings)
     {
         if (Rings == 1) return 0.78f;
         if (Rings == 2) return Ring == 0 ? 0.53f : 0.78f;
+        if (Rings == 4)
+        {
+            // Four bands inside the marsh ring with 712 uu radial gaps
+            // (640 depth + solver clearance) at the 3600 uu radius.
+            const float Radii4[] = {0.24f, 0.438f, 0.636f, 0.833f};
+            return Radii4[ClampInt(Ring, 0, 3)];
+        }
         const float Radii[] = {0.3233f, 0.55165f, 0.78f};
         return Radii[ClampInt(Ring, 0, 2)];
     }
 
-    inline std::array<int, 3> MarshRingCounts(int Count)
+        inline std::array<int, 4> MarshRingCounts(int Count)
     {
-        std::array<int, 3> Counts{};
+        std::array<int, 4> Counts{};
         if (Count <= 0) return Counts;
         const int Rings = MarshRings(Count);
-        if (Rings == 1) { Counts[0] = Count; return Counts; }
-        if (Rings == 2)
+        // Fill inside-out with the SAT caps of each band: 8 + 14 + 21 + 27
+        // slots keep every 640-wide footprint solver-gap apart on its ring.
+        const int Caps[] = {8, 14, 21, 27};
+        int Remaining = Count;
+        for (int Ring = 0; Ring < Rings && Remaining > 0; ++Ring)
         {
-            Counts[0] = 8;
-            Counts[1] = Count - Counts[0];
-            return Counts;
+            Counts[Ring] = std::min(Remaining, Caps[Ring]);
+            Remaining -= Counts[Ring];
         }
-        // Allocate in groups of four so each band can sit between the four spokes.
-        // The next group goes to the band with the greatest available arc spacing.
-        for (int Ring = 0; Ring < Rings; ++Ring) Counts[Ring] = 4;
-        for (int Assigned = Rings * 4; Assigned + 4 <= Count; Assigned += 4)
-        {
-            int Best = 0;
-            for (int Ring = 1; Ring < Rings; ++Ring)
-                if (MarshRingRadius(Ring, Rings) / static_cast<float>(Counts[Ring] + 4) > MarshRingRadius(Best, Rings) / static_cast<float>(Counts[Best] + 4)) Best = Ring;
-            Counts[Best] += 4;
-        }
-        Counts[Rings - 1] += Count % 4;
+        if (Remaining > 0) Counts[Rings - 1] += Remaining;
         return Counts;
     }
 
@@ -817,10 +824,12 @@ namespace MedievalVillage::Layout
         const int Columns = Slots + Slots % 2, Half = Columns / 2;
         const int Column = Index / Rows;
         const int SideColumn = Column < Half ? Half - 1 - Column : Column - Half;
-        // Dense river banks keep a solver-sized gap (385 >= 350 footprint + 15 gap
-        // + jitter); Station keeps its original 0.85R span so its verified
-        // layouts stay put.
-        const float DenseStep = Format == EFormat::VillageRiver ? std::max(0.85f * Radius / static_cast<float>(Half), 385.0f) : 0.85f * Radius / static_cast<float>(Half);
+        // Dense river banks keep a solver-sized gap over the 640 x 460
+        // footprint (yaw -90 puts the depth on X): 600 clears 520 + jitter,
+        // Station keeps its original 0.85R span so its verified layouts stay
+        // put, floored at 545 for the same reason.
+        const float Floor = Format == EFormat::VillageRiver ? 600.0f : 545.0f;
+        const float DenseStep = std::max(0.85f * Radius / static_cast<float>(Half), Floor);
         const float Step = DenseStep;
         return (Column < Half ? -1.0f : 1.0f) * (0.15f * Radius + (static_cast<float>(SideColumn) + 0.5f) * Step);
     }
@@ -831,7 +840,8 @@ namespace MedievalVillage::Layout
         const int Slots = (Count + Rows - 1) / Rows;
         if (Count <= 12) return 1.56f * Radius / static_cast<float>(Slots);
         const int Columns = Slots + Slots % 2;
-        const float DenseStep = Format == EFormat::VillageRiver ? std::max(0.85f * Radius / static_cast<float>(Columns / 2), 385.0f) : 0.85f * Radius / static_cast<float>(Columns / 2);
+        const float Floor = Format == EFormat::VillageRiver ? 600.0f : 545.0f;
+        const float DenseStep = std::max(0.85f * Radius / static_cast<float>(Columns / 2), Floor);
         return DenseStep;
     }
 
@@ -853,45 +863,38 @@ namespace MedievalVillage::Layout
                 const int Row = Index % Rows;
                 const float X = VillageLinearX(S.Format, Index, Count, R);
                 const float StationY[] = {-0.78f, -0.27f, 0.27f, 0.78f};
-                const float Y = bRiver ? (0.22f + 0.28f * static_cast<float>(Row)) * R : (Rows == 2 ? (Row ? 0.27f : -0.27f) : StationY[Row]) * R;
+                // The river bank rows sit 690 uu apart so the 640-wide
+                // footprints keep their solver gap; Station keeps its wide tiers.
+                const float Y = bRiver ? (0.10f + 0.383f * static_cast<float>(Row)) * R : (Rows == 2 ? (Row ? 0.27f : -0.27f) : StationY[Row]) * R;
                 return {{X, Y, 0.0f}, Y > 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, VillageLinearSpacing(S.Format, Count, R), S.bRealisticHouseScale), Row};
             }
             case EFormat::VillageClearing:
                 return RingPlot(S, Index, Count, Count > 12 ? 2 : 1, 0.49f, 0.72f);
             case EFormat::VillageHill: case EFormat::VillageSteppeMill:
             {
-                // Two inside rings cap at 8 + 16 slots: SAT over the yaw-rotated
-                // 400x350 footprints (with +-4 jitter) fails beyond that.
-                // Overflow moves to a ring beyond the road ring, still inside
-                // the fence, skipping the cross-road ends and the east tower.
+                // Four rings cap at 6 + 10 + 15 + 19 slots: SAT over the
+                // yaw-rotated 640 x 460 footprints (with +-4 jitter) fails
+                // beyond that, so the hill grows to a 2400 uu radius and the
+                // rings stay inside the road ring and the fence.
                 // Extreme counts keep the legacy even split.
                 const float R2 = S.Radius;
-                const bool bOverflowRing = Count > 24 && Count <= 48 && 0.78f * R2 + 330.0f <= 1.12f * R2 - 215.0f;
-                if (Count > 48 || (Count > 24 && !bOverflowRing)) return RingPlot(S, Index, Count, Count > 16 ? 2 : 1, 0.38f, 0.62f);
-                if (Count <= 16) return RingPlot(S, Index, Count, 1, 0.38f, 0.62f);
-                const int InnerSlots = std::min((Count + 1) / 2, 8);
-                const int Inside = InnerSlots + std::min(Count - InnerSlots, 16);
-                if (Index < Inside)
+                if (Count > 48) return RingPlot(S, Index, Count, Count > 16 ? 2 : 1, 0.38f, 0.62f);
+                if (Count <= 10) return RingPlot(S, Index, Count, 1, 0.38f, 0.62f);
+                // Ring radii sit 0.28 R apart so neighbouring bands keep the
+                // 640-wide radial gap; caps hold the chord of each band above
+                // the solver gap (5 + 12 + 18 + 25 slots at R 2400).
+                static const float RingRadii[] = {0.26f, 0.497f, 0.733f, 0.97f};
+                static const int RingCaps[] = {8, 16, 24, 32};
+                int Slot = Index;
+                for (int Ring = 0; Ring < 4; ++Ring)
                 {
-                    const bool bInner = Index < InnerSlots;
-                    const int Slot = bInner ? Index : Index - InnerSlots;
-                    const int Slots = bInner ? InnerSlots : Inside - InnerSlots;
-                    const float Radius = R2 * (bInner ? 0.38f : 0.62f);
+                    if (Slot >= RingCaps[Ring] && Ring < 3) { Slot -= RingCaps[Ring]; continue; }
+                    const int Slots = RingCaps[Ring];
+                    const float Radius = R2 * RingRadii[Ring];
                     const float Angle = 25.0f + 360.0f * static_cast<float>(Slot) / static_cast<float>(Slots);
-                    return {Polar(Radius, Angle), Angle + 180.0f, FitScale(S.HouseScale, 2.0f * Pi * Radius / static_cast<float>(Slots), S.bRealisticHouseScale), bInner ? 0 : 1};
+                    return {Polar(Radius, Angle), Angle + 180.0f, FitScale(S.HouseScale, 2.0f * Pi * Radius / static_cast<float>(Slots), S.bRealisticHouseScale), Ring};
                 }
-                const int Overflow = Count - Inside;
-                const float Arcs[] = {15.0f, 81.0f, 99.0f, 171.0f, 189.0f, 261.0f, 279.0f, 345.0f};
-                float T = (static_cast<float>(Index - Inside) + 0.5f) * 276.0f / static_cast<float>(Overflow);
-                float Angle = 360.0f;
-                for (int Arc = 0; Arc < 8; Arc += 2)
-                {
-                    const float Len = Arcs[Arc + 1] - Arcs[Arc];
-                    if (T <= Len) { Angle = Arcs[Arc] + T; break; }
-                    T -= Len;
-                }
-                const float Radius = 0.78f * R2 + 330.0f;
-                return {Polar(Radius, Angle), Angle + 180.0f, FitScale(S.HouseScale, 2.0f * Pi * Radius / static_cast<float>(Overflow), S.bRealisticHouseScale), 2};
+                return RingPlot(S, Index, Count, 2, 0.38f, 0.62f);
             }
             case EFormat::VillageMarsh:
             {
@@ -900,7 +903,7 @@ namespace MedievalVillage::Layout
                 if (Rings == 1) Plot = RingPlot(S, Index, Count, 1, 0.53f, 0.78f, 22.5f);
                 else
                 {
-                    const std::array<int, 3> Counts = MarshRingCounts(Count);
+                    const std::array<int, 4> Counts = MarshRingCounts(Count);
                     int Ring = 0, Slot = Index;
                     while (Ring + 1 < Rings && Slot >= Counts[Ring]) { Slot -= Counts[Ring]; ++Ring; }
                     const float Radius = R * MarshRingRadius(Ring, Rings);
@@ -971,18 +974,21 @@ namespace MedievalVillage::Layout
             {
                 // Landing rows: two inside the fort (chapel/station/industrial
                 // pockets), one hugging the wall, then rows stepped outward.
-                // Column step 430 clears the 400-wide footprint with the
-                // capped +/-4 X jitter of this format.
-                const float Step = 430.0f;
+                // The column step and the row pitch both have to clear the
+                // 640 x 460 footprint (yaw -90 puts the depth on X) with the
+                // capped +/-4 X jitter of this format, so the step is 550
+                // (the deepest shape is 520) and consecutive rows sit 670
+                // apart (the widest shape is 640).
+                const float Step = 550.0f;
                 struct SteppeRow { float Y, X0, XMax; bool bCanalHole; };
                 const SteppeRow SteppeRows[] = {
                     {780.0f, -1140.0f, 665.0f, false}, {-780.0f, -515.0f, 1171.0f, false},
-                    {1190.0f, -1140.0f, 1040.0f, false}, {-1190.0f, -1140.0f, 1040.0f, false},
-                    {1662.0f, -1054.0f, 1054.0f, true}, {-1662.0f, -1054.0f, 1054.0f, true},
-                    {2092.0f, -1171.0f, 1171.0f, false}, {-2092.0f, -1171.0f, 1171.0f, false},
-                    {2522.0f, -1171.0f, 1171.0f, false}, {-2522.0f, -1171.0f, 1171.0f, false},
-                    {2952.0f, -1171.0f, 1171.0f, false}, {-2952.0f, -1171.0f, 1171.0f, false},
-                    {3382.0f, -1171.0f, 1171.0f, false}, {-3382.0f, -1171.0f, 1171.0f, false},
+                    {1450.0f, -1300.0f, 1300.0f, false}, {-1450.0f, -1300.0f, 1300.0f, false},
+                    {2120.0f, -1054.0f, 1054.0f, true}, {-2120.0f, -1054.0f, 1054.0f, true},
+                    {2790.0f, -1650.0f, 1650.0f, false}, {-2790.0f, -1650.0f, 1650.0f, false},
+                    {3460.0f, -1650.0f, 1650.0f, false}, {-3460.0f, -1650.0f, 1650.0f, false},
+                    {4130.0f, -1650.0f, 1650.0f, false}, {-4130.0f, -1650.0f, 1650.0f, false},
+                    {4800.0f, -1650.0f, 1650.0f, false}, {-4800.0f, -1650.0f, 1650.0f, false},
                 };
                 auto RowCap = [Step](const SteppeRow& Row)
                 {
@@ -1039,16 +1045,23 @@ namespace MedievalVillage::Layout
                     // square grid; past 32 houses add east-bank lanes beyond the bridge.
                     const int Lanes = Count > 32 ? (Count + 7) / 8 : (Count > 24 ? 4 : 3);
                     const int Lane = Index % Lanes, Row = Index / Lanes;
-                    const float West[] = {-0.84f, -0.414f, -0.181f};
-                    const float Wide[] = {-1.08f, -0.84f, -0.414f, -0.181f};
-                    const float East[] = {0.6889f, 0.9278f, 1.1667f, 1.4056f, 1.6444f};
-                    const float Y[] = {-0.175f, 0.175f, -0.56f, 0.56f, -0.78f, 0.78f, -1.0f, 1.0f};
+                    // Lane pitch is 709 uu: the 640 width plus the capped jitter, clear of
+                    // the centre cross. The west lanes stay west of the vertical street.
+                    const float West[] = {-2.047f, -1.653f, -1.259f, -0.865f};
+                    const float Wide[] = {-2.047f, -1.653f, -1.259f, -0.865f};
+                    const float East[] = {-0.19f, 0.204f, 0.598f, 0.992f, 1.386f};
+                    // Row pitch 709 uu clears the 460 depth; the south rows step over the
+                    // canal at -0.92 R, and every row keeps 518 uu off the centre street.
+                    const float Y[] = {-0.288f, 0.288f, -0.682f, 0.682f, -1.10f, 1.076f, 1.47f, 1.863f};
                     const float LaneR = Lanes <= 3 ? West[Lane] : (Lanes == 4 ? Wide[Lane] : (Lane < 4 ? Wide[Lane] : East[Lane - 4]));
                     return {{LaneR * R, Y[Row] * R, 0.0f}, 0.0f, FitScale(S.HouseScale, R * 0.22f, S.bRealisticHouseScale), 0};
                 }
+                // The pump block shifts west of the canal and keeps a 0.75 X
+                // compression; yaw +/-90 puts the 460 depth on X and the full
+                // 640 width on Y, which the raw row pitch still clears.
                 FVector3 P = GridAt(Index, Count, R);
-                P.X = -0.58f * R + P.X * 0.33f; P.Y *= 0.75f;
-                return {P, 0.0f, FitScale(S.HouseScale, R * 0.55f / static_cast<float>(GridSide(Count) - 1), S.bRealisticHouseScale), 0};
+                P.X = -0.53f * R + P.X * 0.75f;
+                return {P, P.Y >= 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, R * 0.75f / static_cast<float>(GridSide(Count) - 1), S.bRealisticHouseScale), 0};
             }
             case EFormat::CityOkoCathedral:
             {
@@ -1087,9 +1100,11 @@ namespace MedievalVillage::Layout
                     Fill = std::min(BandRows[Row], BandSize - Consumed);
                 }
                 const int Col = (Slot - Consumed) % Fill;
-                const float X = (static_cast<float>(Col) - (Fill - 1) * 0.5f) * 400.0f;
-                const float Y = (1230.0f + 430.0f * static_cast<float>(Row)) * (Index % 2 ? -1.0f : 1.0f);
-                return {{X, Y, 0.0f}, Index % 2 ? 90.0f : -90.0f, FitScale(S.HouseScale, 400.0f, S.bRealisticHouseScale), 2};
+                // Columns sit 560 apart (depth 520 + jitter) and the bands
+                // 670 apart (width 640 + gap) for the 640 x 460 footprint.
+                const float X = (static_cast<float>(Col) - (Fill - 1) * 0.5f) * 560.0f;
+                const float Y = (1230.0f + 670.0f * static_cast<float>(Row)) * (Index % 2 ? -1.0f : 1.0f);
+                return {{X, Y, 0.0f}, Index % 2 ? 90.0f : -90.0f, FitScale(S.HouseScale, 560.0f, S.bRealisticHouseScale), 2};
             }
             case EFormat::CityCapitalVertical:
             {
@@ -1102,8 +1117,11 @@ namespace MedievalVillage::Layout
             case EFormat::CityGovernorateFactory:
             {
                 FVector3 P = GridAt(Index, Count, R, S.Format == EFormat::CityGovernorateFactory);
-                if (S.Format == EFormat::CityGovernorateFactory) { P.X = 0.25f * R + P.X * 0.65f; P.Y = -0.35f * R + P.Y * 0.52f; }
-                return {P, P.Y >= 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, R * 1.68f / static_cast<float>(GridSide(Count, S.Format == EFormat::CityGovernorateFactory) - 1), S.bRealisticHouseScale), (P.X >= 0.0f ? 1 : 0) + (P.Y >= 0.0f ? 2 : 0)};
+                // The factory block keeps a compact footprint of its own, but both axes
+                // must leave the 640/520 uu footprint plus the +/-113 jitter spread
+                // between neighbouring plots.
+                if (S.Format == EFormat::CityGovernorateFactory) { P.X = 0.25f * R + P.X * 0.75f; P.Y = -0.35f * R + P.Y * 0.85f; }
+                return {P, P.Y >= 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, std::max(R * 1.68f / static_cast<float>(GridSide(Count, S.Format == EFormat::CityGovernorateFactory) - 1), 665.0f), S.bRealisticHouseScale), (P.X >= 0.0f ? 1 : 0) + (P.Y >= 0.0f ? 2 : 0)};
             }
             case EFormat::CityCrossingDyuker:
             {
@@ -1166,7 +1184,9 @@ namespace MedievalVillage::Layout
             }
             case EFormat::CityHarbor:
             {
-                const int Rows = Count > 36 ? 3 : 2;
+                // Four rows above 36 houses keep the column step above the 520 uu
+                // deepest footprint plus the capped jitter of this format.
+                const int Rows = Count > 36 ? 4 : 2;
                 const int Row = Index % Rows;
                 const int Slots = (Count + Rows - 1) / Rows;
                 const float X = -0.75f * R + 1.50f * R * (static_cast<float>(Index / Rows) + 0.5f) / static_cast<float>(Slots);
@@ -1197,25 +1217,28 @@ namespace MedievalVillage::Layout
         if (bGrid)
         {
             const bool bIndustrial = F == EFormat::TownIndustrial || F == EFormat::TownLowlandsBoiling || F == EFormat::CityGovernorateFactory;
-            Spacing = R * 1.68f / static_cast<float>(GridSide(S.HouseCount, bIndustrial) - 1);
+            Spacing = std::max(R * 1.68f / static_cast<float>(GridSide(S.HouseCount, bIndustrial) - 1), 665.0f);
             if (F == EFormat::VillageMarshPump) Spacing *= 0.33f;
             if (F == EFormat::CityGovernorateFactory) Spacing *= 0.52f;
             if (F == EFormat::CityCrossingDyuker) Spacing *= 0.65f;
             const bool bPumpBands = F == EFormat::VillageMarshPump && S.HouseCount > 12 && S.HouseCount <= 72;
             if (bPumpBands) Spacing = R * 0.22f;
-            const float Jitter = bPumpBands ? 0.005f : 0.08f;
+            const float Jitter = bPumpBands ? 0.005f : std::min(0.08f, std::max(0.002f, (Spacing - 665.0f) / std::max(1.0f, 2.0f * Spacing)));
             Plot.Center.X += X * Spacing * Jitter * S.LayoutJitter;
             Plot.Center.Y += Y * Spacing * Jitter * S.LayoutJitter;
         }
         else if (F == EFormat::VillageStation || F == EFormat::VillageRiver || F == EFormat::VillageSteppeFort || F == EFormat::CityHarbor || F == EFormat::CityTerraces || F == EFormat::CityGlacier)
         {
-            const int Rows = F == EFormat::VillageStation || F == EFormat::VillageRiver ? VillageLinearRows(F, S.HouseCount) : (F == EFormat::VillageSteppeFort ? 2 : (F == EFormat::CityHarbor ? (S.HouseCount > 36 ? 3 : 2) : ClampInt(S.DistrictCount, 2, 5)));
+            const int Rows = F == EFormat::VillageStation || F == EFormat::VillageRiver ? VillageLinearRows(F, S.HouseCount) : (F == EFormat::VillageSteppeFort ? 2 : (F == EFormat::CityHarbor ? (S.HouseCount > 36 ? 4 : 2) : ClampInt(S.DistrictCount, 2, 5)));
             Spacing = R * 1.46f / static_cast<float>((S.HouseCount + Rows - 1) / Rows);
             const bool bDenseVillage = (F == EFormat::VillageStation || F == EFormat::VillageRiver) && S.HouseCount > 12;
             if (bDenseVillage) Spacing = VillageLinearSpacing(F, S.HouseCount, R);
             // SteppeFort landing rows use a fixed 430 column step, so the
             // X jitter has to stay under half of the solver margin.
-            const float VillageJitter = F == EFormat::VillageSteppeFort ? std::min(0.08f, 4.0f / std::max(1.0f, Spacing)) : (bDenseVillage ? 0.02f : 0.08f);
+            // Grid pitches that only just clear the 640-wide footprint need
+            // their jitter squeezed with them, or the two axes eat the gap.
+            const float GridJitter = std::min(0.08f, std::max(0.002f, (Spacing - 665.0f) / std::max(1.0f, 2.0f * Spacing)));
+            const float VillageJitter = F == EFormat::VillageSteppeFort ? std::min(0.08f, 4.0f / std::max(1.0f, Spacing)) : (bDenseVillage ? 0.02f : GridJitter);
             Plot.Center.X += X * Spacing * VillageJitter * S.LayoutJitter;
         }
         else if (F == EFormat::CityTwoShores || F == EFormat::TownCrossingFerry)
@@ -1256,7 +1279,7 @@ namespace MedievalVillage::Layout
             Spacing = 2.0f * Pi * Radius / static_cast<float>((S.HouseCount + Rings - 1) / Rings);
             if (F == EFormat::VillageMarsh && S.HouseCount > 16)
             {
-                const std::array<int, 3> Counts = MarshRingCounts(S.HouseCount);
+                const std::array<int, 4> Counts = MarshRingCounts(S.HouseCount);
                 const int RingCount = Counts[ClampInt(Plot.District, 0, MarshRings(S.HouseCount) - 1)];
                 if (RingCount > 0) Spacing = 2.0f * Pi * Radius / static_cast<float>(RingCount);
             }
@@ -1740,24 +1763,28 @@ namespace MedievalVillage::Layout
                 const bool bIndustrial = Format == EFormat::TownIndustrial || Format == EFormat::TownLowlandsBoiling || Format == EFormat::CityGovernorateFactory;
                 const int Side = GridSide(S.HouseCount, bIndustrial);
                 const int Mid = Side / 2;
-                const float Step = R * 1.68f / static_cast<float>(Side - 1);
+                const float Step = std::max(R * 1.68f / static_cast<float>(Side - 1), 665.0f);
                 const bool bFactory = Format == EFormat::CityGovernorateFactory;
                 const bool bBoiling = Format == EFormat::TownLowlandsBoiling;
                 const bool bCrossing = Format == EFormat::CityCrossingDyuker;
-                const float OffsetX = bFactory ? 0.25f * R : 0.0f;
+                float OffsetX = bFactory ? 0.25f * R : 0.0f;
                 const float OffsetY = bFactory ? -0.35f * R : (bCrossing ? 0.15f * R : 0.0f);
-                const float FactorX = bFactory ? 0.65f : (bBoiling ? 0.88f : 1.0f);
-                const float FactorY = bFactory ? 0.52f : (bBoiling ? 0.82f : (bCrossing ? 0.65f : 1.0f));
-                const float X0 = bFactory ? -0.34f * R : -0.92f * R;
-                const float X1 = bFactory ? 0.84f * R : 0.92f * R;
-                const float Y0 = bFactory ? -0.82f * R : (bCrossing ? -0.40f * R : -0.92f * R);
-                const float Y1 = bFactory ? 0.12f * R : (bCrossing ? 0.70f * R : 0.92f * R);
+                const bool bPump = Format == EFormat::VillageMarshPump;
+                const float FactorX = bFactory ? 0.75f : (bBoiling ? 0.88f : 1.0f);
+                const float FactorY = bFactory ? 0.85f : (bBoiling ? 0.82f : (bCrossing ? 0.65f : 1.0f));
+                const float X0 = bFactory ? -0.42f * R : -0.92f * R;
+                const float X1 = bFactory ? 0.92f * R : 0.92f * R;
+                const float Y0 = bFactory ? -1.10f * R : (bCrossing ? -0.40f * R : -0.92f * R);
+                const float Y1 = bFactory ? 0.42f * R : (bCrossing ? 0.70f * R : 0.92f * R);
+                if (bPump) OffsetX = -0.53f * R;
                 if (!bFactory && !bBoiling)
                 {
                     Segment(ERole::Road, {X0, OffsetY, 3.0f}, {X1, OffsetY, 3.0f}, W, 10.0f);
                     Segment(ERole::Road, {OffsetX, Y0, 3.0f}, {OffsetX, Y1, 3.0f}, W, 10.0f);
                 }
-                for (int Index = 0; Index < Side - 1; ++Index)
+                // The pump block keeps only its centre cross: a half-step street
+                // every 756 uu would run through the 640-wide rows.
+                for (int Index = 0; bPump ? false : Index < Side - 1; ++Index)
                 {
                     const float Position = (static_cast<float>(Index) + 0.5f - static_cast<float>(Mid)) * Step;
                     Segment(ERole::Road, {X0, OffsetY + Position * FactorY, 3.0f}, {X1, OffsetY + Position * FactorY, 3.0f}, W * 0.78f, 10.0f);
