@@ -20,6 +20,66 @@ namespace
 {
     using MedievalVillage::Layout::ERole;
     using MedievalVillage::Layout::EFormat;
+    using EMesh = MedievalVillage::Geometry::EMesh;
+    using EArchitectureStyle = MedievalVillage::Layout::EArchitectureStyle;
+
+    EMesh ArchitectureMeshFor(ERole Role, EArchitectureStyle Style)
+    {
+        const int Variant = Style == EArchitectureStyle::TimberFrame ? 1 : (Style == EArchitectureStyle::Gothic ? 2 : (Style == EArchitectureStyle::Steampunk ? 3 : 0));
+        switch (Role)
+        {
+            case ERole::Wall: return static_cast<EMesh>(static_cast<int>(EMesh::ShellMedieval) + Variant);
+            case ERole::Facade: return static_cast<EMesh>(static_cast<int>(EMesh::FacadeMedievalGround) + Variant * 2);
+            case ERole::FacadeUpper: return static_cast<EMesh>(static_cast<int>(EMesh::FacadeMedievalUpper) + Variant * 2);
+            case ERole::SideWall: return static_cast<EMesh>(static_cast<int>(EMesh::SideMedieval) + Variant);
+            case ERole::Roof: return Variant >= 2 ? EMesh::RoofSlate : EMesh::RoofTile;
+            case ERole::Gable: return EMesh::Gable;
+            case ERole::Window: return EMesh::Window;
+            case ERole::Door: return EMesh::Door;
+            case ERole::Foundation: return EMesh::Foundation;
+            case ERole::InteriorFloor: return EMesh::Floor;
+            case ERole::InteriorCeiling: return EMesh::Ceiling;
+            case ERole::Stair: return EMesh::Stair;
+            case ERole::Partition: return EMesh::Partition;
+            case ERole::Table: return EMesh::Table;
+            case ERole::Chair: return EMesh::Chair;
+            case ERole::Bed: return EMesh::Bed;
+            case ERole::Hearth: return EMesh::Hearth;
+            case ERole::Chimney: return EMesh::Chimney;
+            case ERole::Sign: return EMesh::Sign;
+            case ERole::Awning: return EMesh::Awning;
+            case ERole::Balcony: return EMesh::Balcony;
+            case ERole::Lantern: return EMesh::Lantern;
+            case ERole::Bench: return EMesh::Bench;
+            case ERole::Banner: return EMesh::Banner;
+            case ERole::Paving: return EMesh::Paving;
+            case ERole::Plaza: case ERole::DistrictPlaza: return EMesh::Plaza;
+            case ERole::Crate: return EMesh::Crate;
+            case ERole::Barrel: return EMesh::Barrel;
+            case ERole::MarketStall: return EMesh::Market;
+            case ERole::CityGate: return EMesh::Gate;
+            case ERole::TowerWall: return EMesh::TowerWall;
+            case ERole::Tower: case ERole::CityTower: return EMesh::TowerWhole;
+            case ERole::TowerRoof: case ERole::WellRoof: case ERole::Spire: return EMesh::TowerRoof;
+            case ERole::Chapel: return EMesh::Chapel;
+            case ERole::Civic: case ERole::Landmark: case ERole::Station: case ERole::Hospital: return EMesh::Civic;
+            case ERole::Industrial: return EMesh::Industrial;
+            default: return EMesh::Count;
+        }
+    }
+
+    FSoftObjectPath ArchitecturePath(EMesh Mesh)
+    {
+        static const TArray<FSoftObjectPath> Paths = []
+        {
+            TArray<FSoftObjectPath> Result;
+            Result.Reserve(static_cast<int32>(EMesh::Count));
+            for (int32 Index = 0; Index < static_cast<int32>(EMesh::Count); ++Index)
+                Result.Add(FSoftObjectPath(MedievalVillage::Parameters::ArchitectureMeshPath(static_cast<EMesh>(Index))));
+            return Result;
+        }();
+        return Mesh < EMesh::Count ? Paths[static_cast<int32>(Mesh)] : FSoftObjectPath{};
+    }
 
     FSoftObjectPath PickMesh(const TSoftObjectPtr<UStaticMesh>& Custom, const TSoftObjectPtr<UStaticMesh>& Default, bool& bCustom)
     {
@@ -31,6 +91,11 @@ namespace
     {
         bCustom = false;
         const ERole Role = Item.Role;
+        const EMesh Generated = ArchitectureMeshFor(Role, Item.Architecture);
+        const auto Default = [&](const TSoftObjectPtr<UStaticMesh>& Fallback) -> FSoftObjectPath
+        {
+            return Generated == EMesh::Count ? Fallback.ToSoftObjectPath() : ArchitecturePath(Generated);
+        };
         switch (Role)
         {
             case ERole::Ground:
@@ -42,7 +107,7 @@ namespace
             }
             case ERole::Road: return PickMesh(S.RoadMesh, S.DefaultCubeMesh, bCustom);
             case ERole::DistrictGround: return PickMesh(TSoftObjectPtr<UStaticMesh>{}, S.DefaultCubeMesh, bCustom);
-            case ERole::Plaza: return PickMesh(S.PlazaMesh, S.DefaultCylinderMesh, bCustom);
+            case ERole::Plaza: return S.PlazaMesh.IsNull() ? Default(S.DefaultCylinderMesh) : PickMesh(S.PlazaMesh, S.DefaultCylinderMesh, bCustom);
             case ERole::House:
             {
                 const TSoftObjectPtr<UStaticMesh>* DistrictMeshes[] = {&S.DistrictHouseMesh1, &S.DistrictHouseMesh2, &S.DistrictHouseMesh3, &S.DistrictHouseMesh4, &S.DistrictHouseMesh5, &S.DistrictHouseMesh6, &S.DistrictHouseMesh7, &S.DistrictHouseMesh8};
@@ -54,47 +119,52 @@ namespace
                 return PickMesh(S.HouseMesh, S.DefaultCubeMesh, bCustom);
             }
             case ERole::HouseFloor: return PickMesh(S.HouseFloorMesh, S.DefaultCubeMesh, bCustom);
-            case ERole::HouseRoof: return PickMesh(S.HouseRoofMesh, S.RoofMesh.IsNull() ? S.DefaultCubeMesh : S.RoofMesh, bCustom);
-            case ERole::Wall: return PickMesh(S.WallMesh, S.DefaultCubeMesh, bCustom);
-            case ERole::Roof: return PickMesh(S.RoofMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::HouseRoof:
+            {
+                if (!S.HouseRoofMesh.IsNull()) return PickMesh(S.HouseRoofMesh, S.DefaultCubeMesh, bCustom);
+                if (!S.RoofMesh.IsNull()) return PickMesh(S.RoofMesh, S.DefaultCubeMesh, bCustom);
+                return PickMesh(TSoftObjectPtr<UStaticMesh>{}, S.DefaultCubeMesh, bCustom);
+            }
+            case ERole::Wall: return S.WallMesh.IsNull() ? Default(S.DefaultCubeMesh) : PickMesh(S.WallMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::Roof: return S.RoofMesh.IsNull() ? Default(S.DefaultCubeMesh) : PickMesh(S.RoofMesh, S.DefaultCubeMesh, bCustom);
             case ERole::Timber:
-            case ERole::Door:
-            case ERole::Window:
             case ERole::WellPost:
             case ERole::FencePost: return PickMesh(TSoftObjectPtr<UStaticMesh>{}, S.DefaultCubeMesh, bCustom);
-            case ERole::Tower: return PickMesh(S.TowerMesh, S.DefaultCubeMesh, bCustom);
-            case ERole::TowerWall: return PickMesh(S.WallMesh, S.DefaultCubeMesh, bCustom);
-            case ERole::TowerRoof: return PickMesh(S.TowerRoofMesh, S.DefaultConeMesh, bCustom);
+            case ERole::Door:
+            case ERole::Window: return Default(S.DefaultCubeMesh);
+            case ERole::Tower: return S.TowerMesh.IsNull() ? Default(S.DefaultCubeMesh) : PickMesh(S.TowerMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::TowerWall: return S.WallMesh.IsNull() ? Default(S.DefaultCubeMesh) : PickMesh(S.WallMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::TowerRoof: return S.TowerRoofMesh.IsNull() ? Default(S.DefaultConeMesh) : PickMesh(S.TowerRoofMesh, S.DefaultConeMesh, bCustom);
             case ERole::Well: return PickMesh(S.WellMesh, S.DefaultCylinderMesh, bCustom);
             case ERole::WellBase:
             case ERole::WellWater: return PickMesh(TSoftObjectPtr<UStaticMesh>{}, S.DefaultCylinderMesh, bCustom);
-            case ERole::WellRoof: return PickMesh(S.TowerRoofMesh, S.DefaultConeMesh, bCustom);
+            case ERole::WellRoof: return S.TowerRoofMesh.IsNull() ? Default(S.DefaultConeMesh) : PickMesh(S.TowerRoofMesh, S.DefaultConeMesh, bCustom);
             case ERole::Tree: return PickMesh(S.TreeMesh, S.DefaultConeMesh, bCustom);
             case ERole::Trunk: return PickMesh(S.TrunkMesh, S.DefaultCylinderMesh, bCustom);
             case ERole::Canopy: return PickMesh(S.CanopyMesh, S.DefaultConeMesh, bCustom);
             case ERole::Fence: return PickMesh(S.FenceMesh, S.DefaultCubeMesh, bCustom);
             case ERole::FenceRail: return PickMesh(TSoftObjectPtr<UStaticMesh>{}, S.DefaultCubeMesh, bCustom);
-            case ERole::Prop:
-            case ERole::Crate: return PickMesh(S.PropMesh, S.DefaultCubeMesh, bCustom);
-            case ERole::Barrel: return PickMesh(S.PropMesh, S.DefaultCylinderMesh, bCustom);
+            case ERole::Prop: return PickMesh(S.PropMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::Crate: return S.PropMesh.IsNull() ? Default(S.DefaultCubeMesh) : PickMesh(S.PropMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::Barrel: return S.PropMesh.IsNull() ? Default(S.DefaultCylinderMesh) : PickMesh(S.PropMesh, S.DefaultCylinderMesh, bCustom);
             case ERole::CityWall: return PickMesh(S.CityWallMesh.IsNull() ? S.WallMesh : S.CityWallMesh, S.DefaultCubeMesh, bCustom);
-            case ERole::CityGate: return PickMesh(S.CityGateMesh, S.DefaultCubeMesh, bCustom);
-            case ERole::CityTower: return PickMesh(S.CityTowerMesh.IsNull() ? S.TowerMesh : S.CityTowerMesh, S.DefaultCubeMesh, bCustom);
-            case ERole::DistrictPlaza: return PickMesh(S.DistrictPlazaMesh, S.DefaultCylinderMesh, bCustom);
-            case ERole::Landmark: return PickMesh(S.LandmarkMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::CityGate: return S.CityGateMesh.IsNull() ? Default(S.DefaultCubeMesh) : PickMesh(S.CityGateMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::CityTower: return S.CityTowerMesh.IsNull() && S.TowerMesh.IsNull() ? Default(S.DefaultCubeMesh) : PickMesh(S.CityTowerMesh.IsNull() ? S.TowerMesh : S.CityTowerMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::DistrictPlaza: return S.DistrictPlazaMesh.IsNull() ? Default(S.DefaultCylinderMesh) : PickMesh(S.DistrictPlazaMesh, S.DefaultCylinderMesh, bCustom);
+            case ERole::Landmark: return S.LandmarkMesh.IsNull() ? Default(S.DefaultCubeMesh) : PickMesh(S.LandmarkMesh, S.DefaultCubeMesh, bCustom);
             case ERole::Rail: return PickMesh(S.RailMesh, S.DefaultCubeMesh, bCustom);
             case ERole::RailSleeper: return PickMesh(TSoftObjectPtr<UStaticMesh>{}, S.DefaultCubeMesh, bCustom);
             case ERole::Water: return PickMesh(S.WaterMesh, S.DefaultCubeMesh, bCustom);
             case ERole::Bridge: return PickMesh(S.BridgeMesh, S.DefaultCubeMesh, bCustom);
             case ERole::Dock: return PickMesh(S.DockMesh, S.DefaultCubeMesh, bCustom);
-            case ERole::MarketStall: return PickMesh(S.MarketStallMesh, S.DefaultCubeMesh, bCustom);
-            case ERole::Chapel: return PickMesh(S.ChapelMesh, S.DefaultCubeMesh, bCustom);
-            case ERole::Industrial: return PickMesh(S.IndustrialMesh, S.DefaultCubeMesh, bCustom);
-            case ERole::Civic: return PickMesh(S.CivicMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::MarketStall: return S.MarketStallMesh.IsNull() ? Default(S.DefaultCubeMesh) : PickMesh(S.MarketStallMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::Chapel: return S.ChapelMesh.IsNull() ? Default(S.DefaultCubeMesh) : PickMesh(S.ChapelMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::Industrial: return S.IndustrialMesh.IsNull() ? Default(S.DefaultCubeMesh) : PickMesh(S.IndustrialMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::Civic: return S.CivicMesh.IsNull() ? Default(S.DefaultCubeMesh) : PickMesh(S.CivicMesh, S.DefaultCubeMesh, bCustom);
             case ERole::Vein: return PickMesh(S.VeinMesh, S.DefaultConeMesh, bCustom);
             case ERole::CanalBank: return PickMesh(S.CanalBankMesh, S.DefaultCubeMesh, bCustom);
             case ERole::Terrace: return PickMesh(S.TerraceMesh, S.DefaultCubeMesh, bCustom);
-            case ERole::Station: return PickMesh(S.StationMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::Station: return S.StationMesh.IsNull() ? Default(S.DefaultCubeMesh) : PickMesh(S.StationMesh, S.DefaultCubeMesh, bCustom);
             case ERole::Platform: return PickMesh(S.RoadMesh, S.DefaultCubeMesh, bCustom);
             case ERole::Crane: return PickMesh(S.CraneMesh, S.DefaultCubeMesh, bCustom);
             case ERole::Kiln: return PickMesh(S.KilnMesh, S.DefaultCylinderMesh, bCustom);
@@ -106,21 +176,63 @@ namespace
             case ERole::Oko: return PickMesh(TSoftObjectPtr<UStaticMesh>{}, S.DefaultCylinderMesh, bCustom);
             case ERole::Ferry: return PickMesh(S.DockMesh, S.DefaultCubeMesh, bCustom);
             case ERole::FireRedoubt: return PickMesh(S.FireRedoubtMesh, S.DefaultCubeMesh, bCustom);
-            case ERole::Spire: return PickMesh(S.SpireMesh, S.DefaultConeMesh, bCustom);
+            case ERole::Spire: return S.SpireMesh.IsNull() ? Default(S.DefaultConeMesh) : PickMesh(S.SpireMesh, S.DefaultConeMesh, bCustom);
             case ERole::Mill: return PickMesh(S.MillMesh, S.DefaultCylinderMesh, bCustom);
             case ERole::Mine: return PickMesh(S.MineMesh, S.DefaultCubeMesh, bCustom);
-            case ERole::Hospital: return PickMesh(S.HospitalMesh, S.DefaultCubeMesh, bCustom);
+            case ERole::Hospital: return S.HospitalMesh.IsNull() ? Default(S.DefaultCubeMesh) : PickMesh(S.HospitalMesh, S.DefaultCubeMesh, bCustom);
             case ERole::VeinRoot: return PickMesh(TSoftObjectPtr<UStaticMesh>{}, S.DefaultCubeMesh, bCustom);
             case ERole::Ice: return PickMesh(S.WaterMesh, S.DefaultCubeMesh, bCustom);
             case ERole::Lake: return PickMesh(S.WaterMesh, S.DefaultCylinderMesh, bCustom);
             case ERole::Island: return PickMesh(S.GroundMesh, S.DefaultCylinderMesh, bCustom);
             case ERole::Stilt: return PickMesh(S.TrunkMesh, S.DefaultCylinderMesh, bCustom);
             case ERole::Mushroom: return PickMesh(S.CanopyMesh, S.DefaultConeMesh, bCustom);
+            case ERole::Facade: return Default(S.DefaultCubeMesh);
+            case ERole::FacadeUpper: return Default(S.DefaultCubeMesh);
+            case ERole::SideWall: return Default(S.DefaultCubeMesh);
+            case ERole::Gable: return Default(S.DefaultCubeMesh);
+            case ERole::Foundation: return Default(S.DefaultCubeMesh);
+            case ERole::InteriorFloor: return Default(S.DefaultCubeMesh);
+            case ERole::InteriorCeiling: return Default(S.DefaultCubeMesh);
+            case ERole::Stair: return Default(S.DefaultCubeMesh);
+            case ERole::Partition: return Default(S.DefaultCubeMesh);
+            case ERole::Table: return Default(S.DefaultCubeMesh);
+            case ERole::Chair: return Default(S.DefaultCubeMesh);
+            case ERole::Bed: return Default(S.DefaultCubeMesh);
+            case ERole::Hearth: return Default(S.DefaultCubeMesh);
+            case ERole::Chimney: return Default(S.DefaultCubeMesh);
+            case ERole::Sign: return Default(S.DefaultCubeMesh);
+            case ERole::Awning: return Default(S.DefaultCubeMesh);
+            case ERole::Balcony: return Default(S.DefaultCubeMesh);
+            case ERole::Lantern: return Default(S.DefaultCubeMesh);
+            case ERole::Bench: return Default(S.DefaultCubeMesh);
+            case ERole::Banner: return Default(S.DefaultCubeMesh);
+            case ERole::Paving: return Default(S.DefaultCubeMesh);
             default: return {};
         }
     }
 
-    FSoftObjectPath ResolveMaterial(const UPCGMedievalVillageSettings& S, const MedievalVillage::Layout::FSettings& Layout, const MedievalVillage::Layout::FItem& Item, bool bCustomMesh)
+    const TSoftObjectPtr<UMaterialInterface>& MaterialReference(const UPCGMedievalVillageSettings& S, MedievalVillage::Geometry::EMaterial Material)
+    {
+        using EMaterial = MedievalVillage::Geometry::EMaterial;
+        switch (Material)
+        {
+            case EMaterial::Plaster: return S.PlasterMaterial; case EMaterial::Roof: return S.RoofMaterial; case EMaterial::Wood: return S.WoodMaterial;
+            case EMaterial::Stone: return S.StoneMaterial; case EMaterial::Ground: return S.GroundMaterial; case EMaterial::Road: return S.RoadMaterial;
+            case EMaterial::Leaves: return S.LeavesMaterial; case EMaterial::Water: return S.WaterMaterial; case EMaterial::Metal: return S.MetalMaterial;
+            case EMaterial::Vein: return S.VeinMaterial; case EMaterial::Window: return S.WindowMaterial; case EMaterial::WarmGlass: return S.WarmGlassMaterial;
+            case EMaterial::Fabric: return S.FabricMaterial; case EMaterial::Brass: return S.BrassMaterial; case EMaterial::Slate: return S.SlateMaterial;
+            default: return S.StoneMaterial;
+        }
+    }
+
+    FSoftObjectPath ExplicitMaterial(const TSoftObjectPtr<UMaterialInterface>& Material, MedievalVillage::Geometry::EMaterial Type)
+    {
+        const FSoftObjectPath Path = Material.ToSoftObjectPath();
+        const TCHAR* Default = MedievalVillage::Parameters::ArchitectureMaterialPath(Type);
+        return !Path.IsNull() && Default && Path != FSoftObjectPath(Default) ? Path : FSoftObjectPath{};
+    }
+
+    FSoftObjectPath ResolveMaterial(const UPCGMedievalVillageSettings& S, const MedievalVillage::Layout::FSettings& Layout, const MedievalVillage::Layout::FItem& Item, const FSoftObjectPath& Mesh, bool bCustomMesh)
     {
         if (!S.UseDefaultMaterials || bCustomMesh)
         {
@@ -128,6 +240,22 @@ namespace
         }
 
         const ERole Role = Item.Role;
+        const EMesh Generated = ArchitectureMeshFor(Role, Item.Architecture);
+        // Generated meshes carry multiple material slots; only an explicit override for their primary
+        // slot is applied. The remaining slots and the default material palette stay on the asset.
+        if (Generated != EMesh::Count && Mesh == ArchitecturePath(Generated))
+        {
+            using EMaterial = MedievalVillage::Geometry::EMaterial;
+            const EMaterial Primary = MedievalVillage::Geometry::PrimaryMaterial(Generated);
+            const FSoftObjectPath Explicit = ExplicitMaterial(MaterialReference(S, Primary), Primary);
+            if (!Explicit.IsNull()) return Explicit;
+            // Preserve legacy node customization of roofs, windows and market fabric when the new
+            // specialized material has not been changed from its generated default.
+            if (Primary == EMaterial::Slate) return ExplicitMaterial(S.RoofMaterial, EMaterial::Roof);
+            if (Primary == EMaterial::WarmGlass) return ExplicitMaterial(S.WindowMaterial, EMaterial::Window);
+            if (Primary == EMaterial::Fabric && Role == ERole::MarketStall) return ExplicitMaterial(S.RoofMaterial, EMaterial::Roof);
+            return {};
+        }
         if (Role == ERole::Wall || Role == ERole::Roof || Role == ERole::DistrictGround)
         {
             const int Zone = MedievalVillage::Layout::LargeCityZone(Layout, Item.Location);
@@ -184,6 +312,7 @@ namespace
             case ERole::Stilt:
             case ERole::Ferry: return S.WoodMaterial.ToSoftObjectPath();
             case ERole::Window: return S.WindowMaterial.ToSoftObjectPath();
+            case ERole::Tower:
             case ERole::TowerWall:
             case ERole::WellBase:
             case ERole::CityWall:
@@ -214,6 +343,27 @@ namespace
             case ERole::VeinRoot: return S.VeinMaterial.ToSoftObjectPath();
             case ERole::Field:
             case ERole::Island: return S.GroundMaterial.ToSoftObjectPath();
+            case ERole::Facade: return {};
+            case ERole::FacadeUpper: return {};
+            case ERole::SideWall: return {};
+            case ERole::Gable: return {};
+            case ERole::Foundation: return {};
+            case ERole::InteriorFloor: return {};
+            case ERole::InteriorCeiling: return {};
+            case ERole::Stair: return {};
+            case ERole::Partition: return {};
+            case ERole::Table: return {};
+            case ERole::Chair: return {};
+            case ERole::Bed: return {};
+            case ERole::Hearth: return {};
+            case ERole::Chimney: return {};
+            case ERole::Sign: return {};
+            case ERole::Awning: return {};
+            case ERole::Balcony: return {};
+            case ERole::Lantern: return {};
+            case ERole::Bench: return {};
+            case ERole::Banner: return {};
+            case ERole::Paving: return {};
             default: return {};
         }
     }
@@ -239,6 +389,10 @@ namespace
         Out.bFences = S.IncludeFences;
         Out.bProps = S.IncludeProps;
         Out.bDetails = S.IncludeDetails;
+        Out.bInteriors = S.IncludeInteriors;
+        Out.bStreetDetails = S.IncludeStreetDetails;
+        Out.ArchitectureStyle = static_cast<EArchitectureStyle>(static_cast<uint8>(S.ArchitectureStyle));
+        Out.bWallMeshCustom = !S.WallMesh.IsNull();
         Out.bHouseWhole = !S.HouseMesh.IsNull();
         Out.bTowerWhole = !S.TowerMesh.IsNull();
         Out.bWellWhole = !S.WellMesh.IsNull();
@@ -405,9 +559,10 @@ namespace
             FPCGMetadataAttribute<int32>* DistrictAttribute = Metadata->CreateAttribute<int32>(MedievalVillage::Parameters::DistrictAttribute, 0, false, true);
             FPCGMetadataAttribute<int32>* HouseIndexAttribute = Metadata->CreateAttribute<int32>(MedievalVillage::Parameters::HouseIndexAttribute, -1, false, true);
             FPCGMetadataAttribute<int32>* HouseVariantAttribute = Metadata->CreateAttribute<int32>(MedievalVillage::Parameters::HouseVariantAttribute, 0, false, true);
+            FPCGMetadataAttribute<FName>* ArchitectureAttribute = Metadata->CreateAttribute<FName>(MedievalVillage::Parameters::ArchitectureAttribute, NAME_None, false, true);
             FPCGMetadataAttribute<FName>* DistrictTypeAttribute = Metadata->CreateAttribute<FName>(MedievalVillage::Parameters::DistrictTypeAttribute, NAME_None, false, true);
             FPCGMetadataAttribute<int32>* SplineGeneratedAttribute = Metadata->CreateAttribute<int32>(MedievalVillage::Parameters::SplineGeneratedAttribute, 0, false, true);
-            check(MeshAttribute && MaterialAttribute && RoleAttribute && ItemSeedAttribute && DistrictAttribute && HouseIndexAttribute && HouseVariantAttribute && DistrictTypeAttribute && SplineGeneratedAttribute);
+            check(MeshAttribute && MaterialAttribute && RoleAttribute && ItemSeedAttribute && DistrictAttribute && HouseIndexAttribute && HouseVariantAttribute && ArchitectureAttribute && DistrictTypeAttribute && SplineGeneratedAttribute);
 
             auto Transforms = PointData->GetTransformValueRange(false);
             auto Densities = PointData->GetDensityValueRange(false);
@@ -433,6 +588,15 @@ namespace
                 Densities[Index] = 1.0f;
                 BoundsMin[Index] = FVector(-50.0f);
                 BoundsMax[Index] = FVector(50.0f);
+                bool bCustomMesh = false;
+                const FSoftObjectPath Mesh = ResolveMesh(*Settings, Item, bCustomMesh);
+                const EMesh Generated = ArchitectureMeshFor(Item.Role, Item.Architecture);
+                if (!bCustomMesh && Generated != EMesh::Count)
+                {
+                    const MedievalVillage::Geometry::FBounds B = MedievalVillage::Geometry::Bounds(Generated);
+                    BoundsMin[Index] = FVector(B.Min.X, B.Min.Y, B.Min.Z);
+                    BoundsMax[Index] = FVector(B.Max.X, B.Max.Y, B.Max.Z);
+                }
                 const bool bWallBounds = Item.Role == ERole::CityWall && Layout.bCityWallMeshCustom;
                 const bool bRoadBounds = (Item.Role == ERole::Road || Item.Role == ERole::Platform) && Layout.bRoadMeshCustom;
                 if (bWallBounds || bRoadBounds)
@@ -451,15 +615,14 @@ namespace
                 Metadata->InitializeOnSet(Entry);
                 Entries[Index] = Entry;
 
-                bool bCustomMesh = false;
-                const FSoftObjectPath Mesh = ResolveMesh(*Settings, Item, bCustomMesh);
                 MeshAttribute->SetValue(Entry, Mesh);
-                MaterialAttribute->SetValue(Entry, ResolveMaterial(*Settings, Layout, Item, bCustomMesh));
+                MaterialAttribute->SetValue(Entry, ResolveMaterial(*Settings, Layout, Item, Mesh, bCustomMesh));
                 RoleAttribute->SetValue(Entry, FName(MedievalVillage::Layout::RoleName(Item.Role)));
                 ItemSeedAttribute->SetValue(Entry, Item.Seed);
                 DistrictAttribute->SetValue(Entry, Item.District);
                 HouseIndexAttribute->SetValue(Entry, Item.HouseIndex);
                 HouseVariantAttribute->SetValue(Entry, Item.HouseVariant);
+                ArchitectureAttribute->SetValue(Entry, FName(MedievalVillage::Layout::ArchitectureName(Item.Architecture)));
                 DistrictTypeAttribute->SetValue(Entry, FName(MedievalVillage::Layout::DistrictTypeName(Item.DistrictType)));
                 SplineGeneratedAttribute->SetValue(Entry, Item.bSplineGenerated ? 1 : 0);
             }
@@ -498,6 +661,10 @@ UPCGMedievalVillageSettings::UPCGMedievalVillageSettings()
     MetalMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(MedievalVillage::Parameters::MaterialMetal));
     VeinMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(MedievalVillage::Parameters::MaterialVein));
     WindowMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(MedievalVillage::Parameters::MaterialWindow));
+    WarmGlassMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(MedievalVillage::Parameters::MaterialWarmGlass));
+    FabricMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(MedievalVillage::Parameters::MaterialFabric));
+    BrassMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(MedievalVillage::Parameters::MaterialBrass));
+    SlateMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(MedievalVillage::Parameters::MaterialSlate));
 }
 
 TArray<FPCGPinProperties> UPCGMedievalVillageSettings::InputPinProperties() const

@@ -42,6 +42,7 @@ namespace
     struct FMaterialSpec
     {
         const TCHAR* Path;
+        MedievalVillage::Geometry::EMaterial GeometryMaterial;
         FLinearColor Color;
         float Roughness;
         float Metallic = 0.0f;
@@ -49,17 +50,21 @@ namespace
     };
 
     const FMaterialSpec Materials[] = {
-        {P::MaterialPlaster, FLinearColor(0.66f, 0.55f, 0.37f), 0.88f},
-        {P::MaterialRoof, FLinearColor(0.36f, 0.10f, 0.055f), 0.82f},
-        {P::MaterialWood, FLinearColor(0.25f, 0.12f, 0.055f), 0.88f},
-        {P::MaterialStone, FLinearColor(0.34f, 0.36f, 0.34f), 0.92f},
-        {P::MaterialGround, FLinearColor(0.23f, 0.29f, 0.13f), 0.98f},
-        {P::MaterialRoad, FLinearColor(0.35f, 0.28f, 0.18f), 0.95f},
-        {P::MaterialLeaves, FLinearColor(0.055f, 0.26f, 0.095f), 0.94f},
-        {P::MaterialWater, FLinearColor(0.035f, 0.24f, 0.35f), 0.24f, 0.05f},
-        {P::MaterialMetal, FLinearColor(0.25f, 0.29f, 0.32f), 0.48f, 0.65f},
-        {P::MaterialVein, FLinearColor(0.025f, 0.52f, 0.57f), 0.45f, 0.0f, FLinearColor(0.035f, 0.28f, 0.32f)},
-        {P::MaterialWindow, FLinearColor(0.045f, 0.065f, 0.085f), 0.30f, 0.0f, FLinearColor(0.03f, 0.065f, 0.10f)}
+        {P::MaterialPlaster, MedievalVillage::Geometry::EMaterial::Plaster, FLinearColor(0.66f, 0.55f, 0.37f), 0.88f},
+        {P::MaterialRoof, MedievalVillage::Geometry::EMaterial::Roof, FLinearColor(0.36f, 0.10f, 0.055f), 0.82f},
+        {P::MaterialWood, MedievalVillage::Geometry::EMaterial::Wood, FLinearColor(0.25f, 0.12f, 0.055f), 0.88f},
+        {P::MaterialStone, MedievalVillage::Geometry::EMaterial::Stone, FLinearColor(0.34f, 0.36f, 0.34f), 0.92f},
+        {P::MaterialGround, MedievalVillage::Geometry::EMaterial::Ground, FLinearColor(0.23f, 0.29f, 0.13f), 0.98f},
+        {P::MaterialRoad, MedievalVillage::Geometry::EMaterial::Road, FLinearColor(0.35f, 0.28f, 0.18f), 0.95f},
+        {P::MaterialLeaves, MedievalVillage::Geometry::EMaterial::Leaves, FLinearColor(0.055f, 0.26f, 0.095f), 0.94f},
+        {P::MaterialWater, MedievalVillage::Geometry::EMaterial::Water, FLinearColor(0.035f, 0.24f, 0.35f), 0.24f, 0.05f},
+        {P::MaterialMetal, MedievalVillage::Geometry::EMaterial::Metal, FLinearColor(0.25f, 0.29f, 0.32f), 0.48f, 0.65f},
+        {P::MaterialVein, MedievalVillage::Geometry::EMaterial::Vein, FLinearColor(0.025f, 0.52f, 0.57f), 0.45f, 0.0f, FLinearColor(0.035f, 0.28f, 0.32f)},
+        {P::MaterialWindow, MedievalVillage::Geometry::EMaterial::Window, FLinearColor(0.045f, 0.065f, 0.085f), 0.30f, 0.0f, FLinearColor(0.03f, 0.065f, 0.10f)},
+        {P::MaterialWarmGlass, MedievalVillage::Geometry::EMaterial::WarmGlass, FLinearColor(0.45f, 0.22f, 0.075f), 0.28f, 0.0f, FLinearColor(0.34f, 0.13f, 0.025f)},
+        {P::MaterialFabric, MedievalVillage::Geometry::EMaterial::Fabric, FLinearColor(0.35f, 0.075f, 0.09f), 0.95f},
+        {P::MaterialBrass, MedievalVillage::Geometry::EMaterial::Brass, FLinearColor(0.56f, 0.34f, 0.10f), 0.35f, 0.70f},
+        {P::MaterialSlate, MedievalVillage::Geometry::EMaterial::Slate, FLinearColor(0.095f, 0.13f, 0.17f), 0.72f, 0.10f}
     };
 
     struct FPrimitiveSpec
@@ -105,6 +110,9 @@ namespace
             {P::IncludeFences, EPropertyBagPropertyType::Bool},
             {P::IncludeProps, EPropertyBagPropertyType::Bool},
             {P::IncludeDetails, EPropertyBagPropertyType::Bool},
+            {P::IncludeInteriors, EPropertyBagPropertyType::Bool},
+            {P::IncludeStreetDetails, EPropertyBagPropertyType::Bool},
+            {P::ArchitectureStyle, EPropertyBagPropertyType::Enum, StaticEnum<EVillageArchitectureStyle>()},
             {P::IncludeCityWalls, EPropertyBagPropertyType::Bool},
             {P::IncludeCityLandmarks, EPropertyBagPropertyType::Bool},
             {P::IncludeWater, EPropertyBagPropertyType::Bool},
@@ -353,6 +361,7 @@ namespace
         bOk &= SetDefault(Graph, P::CityFloors, int32(3));
         bOk &= SetDefault(Graph, P::StreetWidth, 180.0f);
         bOk &= SetDefault(Graph, P::LayoutJitter, 1.0f);
+        bOk &= SetDefault(Graph, P::ArchitectureStyle, static_cast<uint64>(EVillageArchitectureStyle::Auto), StaticEnum<EVillageArchitectureStyle>());
         bOk &= SetDefault(Graph, P::HouseScale, 1.0f);
         bOk &= SetDefault(Graph, P::TreeScale, 1.0f);
         bOk &= SetDefault(Graph, P::TowerScale, 1.0f);
@@ -473,7 +482,7 @@ namespace
 
     bool IsUpgradeParameter(const FName Name)
     {
-        return Name == P::LayoutJitter || Name == P::StationMesh || Name == P::CraneMesh || Name == P::KilnMesh ||
+        return Name == P::IncludeInteriors || Name == P::IncludeStreetDetails || Name == P::ArchitectureStyle || Name == P::LayoutJitter || Name == P::StationMesh || Name == P::CraneMesh || Name == P::KilnMesh ||
             Name == P::MastMesh || Name == P::FireRedoubtMesh || Name == P::SpireMesh || Name == P::MillMesh ||
             Name == P::MineMesh || Name == P::HospitalMesh || Name == P::UseStreetSplines || Name == P::UseStreetSpline2 || Name == P::UseStreetSpline3 || Name == P::UseStreamSpline || Name == P::ReplaceProceduralRoads || Name == P::ReplaceProceduralWater || Name == P::StreamBridges || Name == P::HistoricalLayout || Name == P::AlignHousesToStreets || Name == P::RealisticHouseScale || Name == P::HideGroundOnLandscape || Name == P::LandscapeMode || Name == P::LandscapeOffset || Name == P::LandscapeSampleStep || Name == P::MaxSlopeDegrees || Name == P::SplineSampleStep || Name == P::StreamWidth || Name == P::StreamDepth || Name == P::StreamBankWidth || Name == P::HousePathClearance || Name == P::DeformationMode || Name == P::DeformationBlendWidth || Name == P::BuildingPadRadius || Name == P::FlattenHeightOffset || Name == P::LandscapeActor || Name == P::DistrictType1 || Name == P::DistrictType2 || Name == P::DistrictType3 || Name == P::DistrictType4 || Name == P::DistrictType5 || Name == P::DistrictType6 || Name == P::DistrictType7 || Name == P::DistrictType8 || Name == P::DistrictHouseMesh1 || Name == P::DistrictHouseMesh2 || Name == P::DistrictHouseMesh3 || Name == P::DistrictHouseMesh4 || Name == P::DistrictHouseMesh5 || Name == P::DistrictHouseMesh6 || Name == P::DistrictHouseMesh7 || Name == P::DistrictHouseMesh8 || Name == P::HouseVariantMesh1 || Name == P::HouseVariantMesh2 || Name == P::HouseVariantMesh3 || Name == P::HouseVariantMesh4 || Name == P::HouseFloorMesh || Name == P::HouseRoofMesh;
     }
@@ -541,6 +550,7 @@ namespace
                 {
                     if (Param.Name == P::LandscapeMode) bOk &= Graph->SetGraphParameter(Param.Name, static_cast<uint64>(EVillageLandscapeMode::None), StaticEnum<EVillageLandscapeMode>()) == EPropertyBagResult::Success;
                     else if (Param.Name == P::DeformationMode) bOk &= Graph->SetGraphParameter(Param.Name, static_cast<uint64>(EVillageDeformationMode::None), StaticEnum<EVillageDeformationMode>()) == EPropertyBagResult::Success;
+                    else if (Param.Name == P::ArchitectureStyle) bOk &= Graph->SetGraphParameter(Param.Name, static_cast<uint64>(EVillageArchitectureStyle::Auto), StaticEnum<EVillageArchitectureStyle>()) == EPropertyBagResult::Success;
                     else bOk &= Graph->SetGraphParameter(Param.Name, static_cast<uint64>(EVillageDistrictType::Auto), StaticEnum<EVillageDistrictType>()) == EPropertyBagResult::Success;
                 }
                 else bOk &= SetDefault(Graph, Param.Name, FSoftObjectPath{});
@@ -749,6 +759,11 @@ bool FMedievalVillageAssetBuilder::HasProjectAssets()
     {
         if (!Exists(Spec.Path)) return false;
     }
+    for (int Index = 0; Index < static_cast<int>(MedievalVillage::Geometry::EMesh::Count); ++Index)
+    {
+        const FString Path = P::ArchitectureMeshPath(static_cast<MedievalVillage::Geometry::EMesh>(Index));
+        if (!Exists(*Path)) return false;
+    }
     if (!Exists(P::GraphObject) || !Exists(P::BlueprintObject)) return false;
     const FSoftObjectPath Path(P::GraphObject);
     UPCGGraph* Graph = FindObject<UPCGGraph>(nullptr, *Path.ToString());
@@ -767,10 +782,13 @@ bool FMedievalVillageAssetBuilder::CreateAssets(bool bVerbose)
 
     bool bOk = true;
     UMaterial* Stone = nullptr;
+    TArray<UMaterialInterface*> GeometryMaterials;
+    GeometryMaterials.Init(nullptr, static_cast<int>(MedievalVillage::Geometry::EMaterial::Count));
     for (const FMaterialSpec& Spec : Materials)
     {
         UMaterial* Material = EnsureAsset<UMaterial>(Spec.Path, [&Spec](UMaterial* Asset) { return ConfigureMaterial(Asset, Spec); });
         bOk &= Material != nullptr;
+        GeometryMaterials[static_cast<int>(Spec.GeometryMaterial)] = Material;
         if (FCString::Strcmp(Spec.Path, P::MaterialStone) == 0)
         {
             Stone = Material;
@@ -782,6 +800,17 @@ bool FMedievalVillageAssetBuilder::CreateAssets(bool bVerbose)
         UStaticMesh* Mesh = EnsureAsset<UStaticMesh>(Spec.Path, [&Spec, Stone](UStaticMesh* Asset)
         {
             return Stone && MedievalVillageEditor::BuildPrimitive(Asset, Spec.Primitive, Stone);
+        });
+        bOk &= Mesh != nullptr;
+    }
+
+    for (int Index = 0; Index < static_cast<int>(MedievalVillage::Geometry::EMesh::Count); ++Index)
+    {
+        const MedievalVillage::Geometry::EMesh MeshType = static_cast<MedievalVillage::Geometry::EMesh>(Index);
+        const FString Path = P::ArchitectureMeshPath(MeshType);
+        UStaticMesh* Mesh = EnsureAsset<UStaticMesh>(*Path, [MeshType, &GeometryMaterials](UStaticMesh* Asset)
+        {
+            return MedievalVillageEditor::BuildArchitecture(Asset, MeshType, GeometryMaterials);
         });
         bOk &= Mesh != nullptr;
     }

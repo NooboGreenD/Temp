@@ -69,6 +69,10 @@ namespace
         Out.bFences = Actor.bIncludeFences;
         Out.bProps = Actor.bIncludeProps;
         Out.bDetails = Actor.bIncludeDetails;
+        Out.bInteriors = Actor.bIncludeInteriors;
+        Out.bStreetDetails = Actor.bIncludeStreetDetails;
+        Out.ArchitectureStyle = static_cast<MedievalVillage::Layout::EArchitectureStyle>(static_cast<uint8>(Actor.ArchitectureStyle));
+        Out.bWallMeshCustom = !Actor.WallMesh.IsNull();
         Out.bHouseWhole = !Actor.HouseMesh.IsNull();
         Out.bTowerWhole = !Actor.TowerMesh.IsNull();
         Out.bWellWhole = !Actor.WellMesh.IsNull();
@@ -421,6 +425,9 @@ bool AMedievalVillageActor::ConfigurePCG()
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::IncludeFences, bIncludeFences);
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::IncludeProps, bIncludeProps);
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::IncludeDetails, bIncludeDetails);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::IncludeInteriors, bIncludeInteriors);
+    SetParameterIfPresent(Instance, MedievalVillage::Parameters::IncludeStreetDetails, bIncludeStreetDetails);
+    SetEnvironmentEnum(Instance, MedievalVillage::Parameters::ArchitectureStyle, ArchitectureStyle);
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::UseDefaultMaterials, bUseDefaultMaterials);
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::HouseMesh, HouseMesh.ToSoftObjectPath());
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::WallMesh, WallMesh.ToSoftObjectPath());

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "MedievalVillageGeometry.h"
 
 namespace MedievalVillage::Parameters
 {
@@ -30,6 +31,9 @@ namespace MedievalVillage::Parameters
     inline const FName IncludeFences = TEXT("IncludeFences");
     inline const FName IncludeProps = TEXT("IncludeProps");
     inline const FName IncludeDetails = TEXT("IncludeDetails");
+    inline const FName IncludeInteriors = TEXT("IncludeInteriors");
+    inline const FName IncludeStreetDetails = TEXT("IncludeStreetDetails");
+    inline const FName ArchitectureStyle = TEXT("ArchitectureStyle");
     inline const FName UseDefaultMaterials = TEXT("UseDefaultMaterials");
     inline const FName HouseMesh = TEXT("HouseMesh");
     inline const FName WallMesh = TEXT("WallMesh");
@@ -125,6 +129,7 @@ namespace MedievalVillage::Parameters
     inline const FName LandscapePin = TEXT("Landscape");
     inline const FName HouseIndexAttribute = TEXT("VillageHouseIndex");
     inline const FName HouseVariantAttribute = TEXT("VillageHouseVariant");
+    inline const FName ArchitectureAttribute = TEXT("VillageArchitecture");
     inline const FName DistrictTypeAttribute = TEXT("VillageDistrictType");
     inline const FName SplineGeneratedAttribute = TEXT("VillageSplineGenerated");
     inline const FName MeshAttribute = TEXT("Mesh");
@@ -157,4 +162,28 @@ namespace MedievalVillage::Parameters
     inline const TCHAR* MaterialMetal = TEXT("/Game/MedievalVillage/Materials/M_VillageMetal.M_VillageMetal");
     inline const TCHAR* MaterialVein = TEXT("/Game/MedievalVillage/Materials/M_VillageVein.M_VillageVein");
     inline const TCHAR* MaterialWindow = TEXT("/Game/MedievalVillage/Materials/M_VillageWindow.M_VillageWindow");
+    inline const TCHAR* MaterialWarmGlass = TEXT("/Game/MedievalVillage/Materials/M_VillageWarmGlass.M_VillageWarmGlass");
+    inline const TCHAR* MaterialFabric = TEXT("/Game/MedievalVillage/Materials/M_VillageFabric.M_VillageFabric");
+    inline const TCHAR* MaterialBrass = TEXT("/Game/MedievalVillage/Materials/M_VillageBrass.M_VillageBrass");
+    inline const TCHAR* MaterialSlate = TEXT("/Game/MedievalVillage/Materials/M_VillageSlate.M_VillageSlate");
+
+    inline const TCHAR* ArchitectureMaterialPath(MedievalVillage::Geometry::EMaterial Material)
+    {
+        using EMaterial = MedievalVillage::Geometry::EMaterial;
+        switch (Material)
+        {
+            case EMaterial::Plaster: return MaterialPlaster; case EMaterial::Roof: return MaterialRoof; case EMaterial::Wood: return MaterialWood;
+            case EMaterial::Stone: return MaterialStone; case EMaterial::Ground: return MaterialGround; case EMaterial::Road: return MaterialRoad;
+            case EMaterial::Leaves: return MaterialLeaves; case EMaterial::Water: return MaterialWater; case EMaterial::Metal: return MaterialMetal;
+            case EMaterial::Vein: return MaterialVein; case EMaterial::Window: return MaterialWindow; case EMaterial::WarmGlass: return MaterialWarmGlass;
+            case EMaterial::Fabric: return MaterialFabric; case EMaterial::Brass: return MaterialBrass; case EMaterial::Slate: return MaterialSlate;
+            default: return nullptr;
+        }
+    }
+
+    inline FString ArchitectureMeshPath(MedievalVillage::Geometry::EMesh Mesh)
+    {
+        const TCHAR* Name = ANSI_TO_TCHAR(MedievalVillage::Geometry::MeshName(Mesh));
+        return FString::Printf(TEXT("/Game/MedievalVillage/Meshes/SM_Village%s.SM_Village%s"), Name, Name);
+    }
 }

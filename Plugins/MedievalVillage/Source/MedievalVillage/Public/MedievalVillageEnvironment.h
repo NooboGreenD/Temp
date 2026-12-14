@@ -804,7 +804,7 @@ namespace MedievalVillage::Layout
         }
         RelocateHouses(S, Items);
         NormalizeHouseMeshes(S, Items);
-        for (FItem& Item : Items) if (Item.HouseIndex >= 0) Item.HouseVariant = HouseVariantFor(S, Item.HouseIndex, Item.District);
+        for (FItem& Item : Items) if (Item.HouseIndex >= 0) { Item.HouseVariant = HouseVariantFor(S, Item.HouseIndex, Item.District); Item.Architecture = ArchitectureFor(S, Item.HouseIndex, Item.District); }
         RelocateTrees(S, Items);
         AppendSplines(S, Items);
         SplitTerrainSegments(S, Items);

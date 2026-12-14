@@ -81,6 +81,15 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features", meta = (PCG_Overridable))
     bool IncludeDetails = true;
 
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Architecture", meta = (PCG_Overridable, Tooltip = "Automatic style by district and seed, or a fixed architectural style."))
+    EVillageArchitectureStyle ArchitectureStyle = EVillageArchitectureStyle::Auto;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Architecture", meta = (PCG_Overridable, Tooltip = "Generate floors, ceilings, stairs, partitions and furniture in default houses."))
+    bool IncludeInteriors = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Architecture", meta = (PCG_Overridable, Tooltip = "Generate lamps, benches, signs, awnings and banners around default houses."))
+    bool IncludeStreetDetails = true;
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features", meta = (PCG_Overridable))
     bool IncludeCityWalls = true;
 
@@ -249,6 +258,18 @@ public:
 
     UPROPERTY(EditAnywhere, Category = "Village|Default Materials")
     TSoftObjectPtr<UMaterialInterface> WindowMaterial;
+
+    UPROPERTY(EditAnywhere, Category = "Village|Default Materials")
+    TSoftObjectPtr<UMaterialInterface> WarmGlassMaterial;
+
+    UPROPERTY(EditAnywhere, Category = "Village|Default Materials")
+    TSoftObjectPtr<UMaterialInterface> FabricMaterial;
+
+    UPROPERTY(EditAnywhere, Category = "Village|Default Materials")
+    TSoftObjectPtr<UMaterialInterface> BrassMaterial;
+
+    UPROPERTY(EditAnywhere, Category = "Village|Default Materials")
+    TSoftObjectPtr<UMaterialInterface> SlateMaterial;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Environment", meta = (PCG_Overridable, Tooltip = "Enable attached street spline 1. Spline 2 and 3 have independent toggles."))
     bool UseStreetSplines = false;

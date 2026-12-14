@@ -43,6 +43,37 @@ namespace
         return Polygon;
     }
 
+    bool FinalizeMesh(UStaticMesh* Mesh, FMeshDescription& Description)
+    {
+        // The portable geometry is wound outward in conventional right-handed coordinates.
+        Description.ReverseAllPolygonFacing();
+        FStaticMeshOperations::ComputeTriangleTangentsAndNormals(Description);
+        FStaticMeshOperations::ComputeTangentsAndNormals(Description, EComputeNTBsFlags::Normals | EComputeNTBsFlags::Tangents);
+        Mesh->SetNumSourceModels(1);
+        Mesh->GetSourceModel(0).BuildSettings.bGenerateLightmapUVs = false;
+        Mesh->GetSourceModel(0).BuildSettings.bRecomputeNormals = false;
+        Mesh->GetSourceModel(0).BuildSettings.bRecomputeTangents = false;
+        TArray<const FMeshDescription*> Descriptions;
+        Descriptions.Add(&Description);
+        UStaticMesh::FBuildMeshDescriptionsParams Params;
+        Params.bBuildSimpleCollision = false;
+        if (!Mesh->BuildFromMeshDescriptions(Descriptions, Params)) return false;
+        Mesh->CreateBodySetup();
+        if (UBodySetup* Body = Mesh->GetBodySetup())
+        {
+            Body->CollisionTraceFlag = ECollisionTraceFlag::CTF_UseComplexAsSimple;
+            Body->InvalidatePhysicsData();
+        }
+        return true;
+    }
+
+    FVector2f PlanarUV(const MedievalVillage::Geometry::FPoint& P, int Axis)
+    {
+        if (Axis == 0) return FVector2f((P.Y + 50.0f) / 100.0f, (P.Z + 50.0f) / 100.0f);
+        if (Axis == 1) return FVector2f((P.X + 50.0f) / 100.0f, (P.Z + 50.0f) / 100.0f);
+        return FVector2f((P.X + 50.0f) / 100.0f, (P.Y + 50.0f) / 100.0f);
+    }
+
     void BuildCube(FMeshDescription& Description, FStaticMeshAttributes& Attributes, FPolygonGroupID Group)
     {
         FVertexList Vertices;
@@ -140,30 +171,68 @@ bool MedievalVillageEditor::BuildPrimitive(UStaticMesh* Mesh, EVillagePrimitive 
         case EVillagePrimitive::Cone: BuildRound(Description, Attributes, Group, true); break;
     }
 
-    // The faces above are wound outward in conventional right-handed coordinates; Unreal's left-handed normal calculation reverses that winding.
-    Description.ReverseAllPolygonFacing();
-    FStaticMeshOperations::ComputeTriangleTangentsAndNormals(Description);
-    FStaticMeshOperations::ComputeTangentsAndNormals(Description, EComputeNTBsFlags::Normals | EComputeNTBsFlags::Tangents);
+    return FinalizeMesh(Mesh, Description);
+}
 
-    Mesh->SetNumSourceModels(1);
-    Mesh->GetSourceModel(0).BuildSettings.bGenerateLightmapUVs = false;
-    Mesh->GetSourceModel(0).BuildSettings.bRecomputeNormals = false;
-    Mesh->GetSourceModel(0).BuildSettings.bRecomputeTangents = false;
 
-    TArray<const FMeshDescription*> Descriptions;
-    Descriptions.Add(&Description);
-    UStaticMesh::FBuildMeshDescriptionsParams Params;
-    Params.bBuildSimpleCollision = false;
-    if (!Mesh->BuildFromMeshDescriptions(Descriptions, Params))
+bool MedievalVillageEditor::BuildArchitecture(UStaticMesh* Mesh, MedievalVillage::Geometry::EMesh Type, const TArray<UMaterialInterface*>& Materials)
+{
+    using namespace MedievalVillage::Geometry;
+    if (!Mesh || Type >= EMesh::Count || Materials.Num() != static_cast<int32>(EMaterial::Count)) return false;
+    const FMesh Geometry = Build(Type);
+    if (Geometry.Vertices.empty() || Geometry.Faces.empty()) return false;
+
+    bool Used[static_cast<int>(EMaterial::Count)] = {};
+    for (const FFace& Face : Geometry.Faces) Used[static_cast<int>(Face.Material)] = true;
+    const int Primary = static_cast<int>(PrimaryMaterial(Type));
+    TArray<int> Order;
+    Order.Add(Primary);
+    for (int Index = 0; Index < static_cast<int>(EMaterial::Count); ++Index) if (Index != Primary) Order.Add(Index);
+    TArray<FStaticMaterial> StaticMaterials;
+    TArray<FName> SlotNames;
+    SlotNames.SetNum(static_cast<int>(EMaterial::Count));
+    for (int Index : Order)
     {
-        return false;
+        if (!Used[Index]) continue;
+        if (!Materials[Index]) return false;
+        const FName Slot(ANSI_TO_TCHAR(MaterialName(static_cast<EMaterial>(Index))));
+        SlotNames[Index] = Slot;
+        FStaticMaterial Material(Materials[Index], Slot);
+        Material.ImportedMaterialSlotName = Slot;
+        StaticMaterials.Add(Material);
+    }
+    Mesh->SetStaticMaterials(StaticMaterials);
+
+    FMeshDescription Description;
+    Description.SetNumUVChannels(1);
+    FStaticMeshAttributes Attributes(Description);
+    Attributes.Register(true);
+    FPolygonGroupID Groups[static_cast<int>(EMaterial::Count)] = {};
+    for (int Index : Order) if (Used[Index])
+    {
+        Groups[Index] = Description.CreatePolygonGroup();
+        Attributes.GetPolygonGroupMaterialSlotNames()[Groups[Index]] = SlotNames[Index];
     }
 
-    Mesh->CreateBodySetup();
-    if (UBodySetup* Body = Mesh->GetBodySetup())
+    TArray<FVertexID> Vertices;
+    Vertices.Reserve(static_cast<int32>(Geometry.Vertices.size()));
+    for (const FPoint& P : Geometry.Vertices) Vertices.Add(AddVertex(Description, FVector3f(P.X,P.Y,P.Z)));
+    for (const FFace& Face : Geometry.Faces)
     {
-        Body->CollisionTraceFlag = ECollisionTraceFlag::CTF_UseComplexAsSimple;
-        Body->InvalidatePhysicsData();
+        FVertexList FaceVertices;
+        FUVList UVs;
+        const FPoint& A = Geometry.Vertices[Face.Vertices[0]];
+        const FPoint& B = Geometry.Vertices[Face.Vertices[1]];
+        const FPoint& C = Geometry.Vertices[Face.Vertices[2]];
+        const FVector3f U(B.X-A.X,B.Y-A.Y,B.Z-A.Z), V(C.X-A.X,C.Y-A.Y,C.Z-A.Z);
+        const FVector3f Normal(U.Y*V.Z-U.Z*V.Y,U.Z*V.X-U.X*V.Z,U.X*V.Y-U.Y*V.X);
+        const int Axis = FMath::Abs(Normal.X) >= FMath::Abs(Normal.Y) && FMath::Abs(Normal.X) >= FMath::Abs(Normal.Z) ? 0 : (FMath::Abs(Normal.Y) >= FMath::Abs(Normal.Z) ? 1 : 2);
+        for (int Index = 0; Index < Face.Count; ++Index)
+        {
+            FaceVertices.Add(Vertices[Face.Vertices[Index]]);
+            UVs.Add(PlanarUV(Geometry.Vertices[Face.Vertices[Index]], Axis));
+        }
+        AddFace(Description, Attributes, Groups[static_cast<int>(Face.Material)], FaceVertices, UVs, !Face.bSmooth);
     }
-    return true;
+    return FinalizeMesh(Mesh, Description);
 }

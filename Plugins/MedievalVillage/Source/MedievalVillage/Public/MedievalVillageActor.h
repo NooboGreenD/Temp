@@ -102,8 +102,17 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features")
     bool bIncludeProps = true;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features", meta = (Tooltip = "Doors, windows, timber beams and chimney details."))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features", meta = (Tooltip = "Doors, windows, balconies, timber beams and chimney details."))
     bool bIncludeDetails = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Architecture", meta = (DisplayName = "Architecture style", Tooltip = "Auto varies medieval, timber-frame, gothic and steampunk by district and seed."))
+    EVillageArchitectureStyle ArchitectureStyle = EVillageArchitectureStyle::Auto;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Architecture", meta = (DisplayName = "Interiors", Tooltip = "Floors, ceilings, stairs, partitions and furniture in default houses. Props controls furniture."))
+    bool bIncludeInteriors = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Architecture", meta = (DisplayName = "Street details", Tooltip = "Lamps, benches, signs, awnings and banners around default houses."))
+    bool bIncludeStreetDetails = true;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features", meta = (Tooltip = "Fortifications for city presets and fortress towns."))
     bool bIncludeCityWalls = true;
@@ -120,22 +129,22 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features", meta = (Tooltip = "A fenced Vein / Oskolok marker; cyan by default."))
     bool bIncludeVeins = true;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features", meta = (Tooltip = "Apply flat village materials to default primitives only. Custom meshes keep their own materials."))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Features", meta = (Tooltip = "Apply flat village materials to fallback primitives only. Generated architecture and custom meshes retain their own material slots."))
     bool bUseDefaultMaterials = true;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "House (whole)", Tooltip = "Optional complete house. Replaces walls, roofs and details. Ground pivot, forward +X, about 400 x 350 x 400 cm."))
     TSoftObjectPtr<UStaticMesh> HouseMesh;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Wall primitive", Tooltip = "Optional replacement for house/tower walls; also the city-wall fallback when CityWallMesh is empty. Centered 100 cm primitives retain procedural wall height."))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Wall module", Tooltip = "Optional replacement for house/tower walls; suppresses generated house facades and side panels. Also used for city walls when CityWallMesh is empty."))
     TSoftObjectPtr<UStaticMesh> WallMesh;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Roof primitive", Tooltip = "Optional replacement for the two sloped house roof panels. Default: 100 cm cube."))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Roof panels", Tooltip = "Optional replacement for the two sloped house roof panels. Defaults are generated tile/slate panels."))
     TSoftObjectPtr<UStaticMesh> RoofMesh;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Tower (whole)", Tooltip = "Optional complete tower. Ground pivot, about 300 x 300 x 850 cm."))
     TSoftObjectPtr<UStaticMesh> TowerMesh;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Tower / well roof", Tooltip = "Optional conical roof replacement. Default: cone, 100 cm height."))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Tower / well roof", Tooltip = "Optional conical roof replacement. Default: generated slate cone."))
     TSoftObjectPtr<UStaticMesh> TowerRoofMesh;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Well (whole)", Tooltip = "Optional complete well. Ground pivot, about 200 x 200 x 320 cm."))
@@ -162,31 +171,31 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Road primitive", Tooltip = "Optional road/platform tile; local +X is repeated using mesh bounds. Width and thickness fit the layout; Landscape conforms each segment."))
     TSoftObjectPtr<UStaticMesh> RoadMesh;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Plaza primitive", Tooltip = "Optional plaza replacement. Default: 100 cm cylinder."))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Meshes", meta = (DisplayName = "Plaza", Tooltip = "Optional plaza replacement. Default: generated circular stone paving."))
     TSoftObjectPtr<UStaticMesh> PlazaMesh;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "City wall segment", Tooltip = "Repeatable wall module along local +X. Uses native bounds and pivot without stretching; fallback is a 100 cm cube."))
     TSoftObjectPtr<UStaticMesh> CityWallMesh;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "City gate", Tooltip = "City gate; default 100 cm cube."))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "City gate", Tooltip = "City gate; default: generated arched passage."))
     TSoftObjectPtr<UStaticMesh> CityGateMesh;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "City tower", Tooltip = "City tower; default 100 cm cube."))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "City tower", Tooltip = "City tower; default: generated stone tower and slate spire."))
     TSoftObjectPtr<UStaticMesh> CityTowerMesh;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "District plaza", Tooltip = "District plaza; default 100 cm cylinder."))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "District plaza", Tooltip = "District plaza; default: generated circular stone paving."))
     TSoftObjectPtr<UStaticMesh> DistrictPlazaMesh;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Landmark (whole)", Tooltip = "Ground pivot; replaces the landmark base and details."))
     TSoftObjectPtr<UStaticMesh> LandmarkMesh;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Chapel", Tooltip = "Chapel body; default 100 cm cube."))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Chapel", Tooltip = "Chapel body; default: generated arched stone shell."))
     TSoftObjectPtr<UStaticMesh> ChapelMesh;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Industrial building", Tooltip = "Industrial building; default 100 cm cube."))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Industrial building", Tooltip = "Industrial building; default: generated metal/stone workshop."))
     TSoftObjectPtr<UStaticMesh> IndustrialMesh;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Civic building", Tooltip = "Civic building; default 100 cm cube."))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Civic building", Tooltip = "Civic building; default: generated arched stone hall."))
     TSoftObjectPtr<UStaticMesh> CivicMesh;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Water", Tooltip = "Water surface; default 100 cm cube."))
@@ -201,7 +210,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Rail", Tooltip = "Rail segment; default 100 cm cube."))
     TSoftObjectPtr<UStaticMesh> RailMesh;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Market stall", Tooltip = "Market stall; default 100 cm cube."))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Market stall", Tooltip = "Market stall; default: generated timber stall with fabric canopy."))
     TSoftObjectPtr<UStaticMesh> MarketStallMesh;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|City Meshes", meta = (DisplayName = "Vein / Oskolok", Tooltip = "Vein marker; default cone, 100 cm height."))
