@@ -811,7 +811,9 @@ namespace MedievalVillage::Layout
     inline int VillageLinearRows(EFormat Format, int Count)
     {
         if (Format == EFormat::VillageStation) return Count > 12 ? 4 : 2;
-        if (Format == EFormat::VillageRiver) return Count > 48 ? 6 : (Count > 24 ? 4 : (Count > 16 ? 3 : (Count > 12 ? 2 : 1)));
+        // Past six houses the bank splits into two rows: a single row of
+        // ten would squeeze the 640-wide slots under the solver pitch.
+        if (Format == EFormat::VillageRiver) return Count > 48 ? 6 : (Count > 24 ? 4 : (Count > 16 ? 3 : (Count > 6 ? 2 : 1)));
         return 1;
     }
 
@@ -1065,11 +1067,15 @@ namespace MedievalVillage::Layout
             }
             case EFormat::CityOkoCathedral:
             {
-                const int Rows = Count > 36 ? 2 : 1;
+                // The 140-degree shore arc spreads each band by chord, so a
+                // band past twelve slots would squeeze the 640-wide houses
+                // together: extra rows keep the step above the solver gap.
+                const int Rows = Count > 36 ? 4 : (Count > 24 ? 3 : (Count > 12 ? 2 : 1));
                 const int Row = Index % Rows;
                 const int Slots = (Count + Rows - 1) / Rows;
                 const float Angle = 200.0f + 140.0f * (static_cast<float>(Index / Rows) + 0.5f) / static_cast<float>(Slots);
-                const float Radius = R * (Row == 0 ? 0.93f : 1.12f);
+                static const float RowRadii[] = {0.93f, 1.03f, 1.13f, 1.23f};
+                const float Radius = R * RowRadii[ClampInt(Row, 0, 3)];
                 const int District = (Index / Rows) * 4 / Slots;
                 return {Polar(Radius, Angle), Angle + 180.0f, FitScale(S.HouseScale, 2.0f * Pi * Radius * 140.0f / 360.0f / static_cast<float>(Slots), S.bRealisticHouseScale), District};
             }

@@ -185,7 +185,8 @@ namespace
             Expect(Safe.HouseCount == Test.Houses, (Label + ": default houses").c_str());
             Expect(Safe.DistrictCount == Test.Districts, (Label + ": default districts").c_str());
             Expect(L::FloorsFor(Safe) == Test.Floors, (Label + ": floors").c_str());
-            Expect(Close(Safe.Radius, L::IsVillage(Test.Format) ? 1800.0f : (L::IsTown(Test.Format) ? 3200.0f : (L::IsLargeCityFormat(Test.Format) ? 75000.0f : (L::IsCapital(Test.Format) ? 6500.0f : 5000.0f)))), (Label + ": radius").c_str());
+            const bool bWide = Test.Format == L::EFormat::VillageHill || Test.Format == L::EFormat::VillageSteppeMill || Test.Format == L::EFormat::VillageMarsh;
+            Expect(Close(Safe.Radius, L::IsVillage(Test.Format) ? (bWide ? 3600.0f : 1800.0f) : (L::IsTown(Test.Format) ? 3200.0f : (L::IsLargeCityFormat(Test.Format) ? 75000.0f : (L::IsCapital(Test.Format) ? 6500.0f : 5000.0f)))), (Label + ": radius").c_str());
             const std::vector<L::FItem> Items = Build(S);
             Expect(!Items.empty(), (Label + ": non-empty").c_str());
             Expect(Houses(Items) == Test.Houses, (Label + ": emitted house count").c_str());
@@ -862,7 +863,7 @@ namespace
         for (bool Industrial : {false, true}) for (int Count = 1; Count <= 160; ++Count)
         {
             const int Side = L::GridSide(Count, Industrial);
-            const float Step = 1800.0f * 1.68f / static_cast<float>(Side - 1);
+            const float Step = std::max(1800.0f * 1.68f / static_cast<float>(Side - 1), 665.0f);
             std::set<std::pair<float, float>> Points;
             bool bValid = Side >= 3 && Side % 2 == 1;
             for (int Index = 0; Index < Count; ++Index)
