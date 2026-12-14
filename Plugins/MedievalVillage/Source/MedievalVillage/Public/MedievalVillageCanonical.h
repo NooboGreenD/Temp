@@ -178,9 +178,14 @@ namespace MedievalVillage::Layout
         };
         const auto StiltHouse = [&](const FPlot& Plot, int HouseIndex, float Height)
         {
+            // Corner posts sit 90 cm inside the (variable) house footprint.
+            float ShapeWidth = 640.0f, ShapeDepth = 460.0f;
+            HouseShapeDims(HouseIndex, ShapeWidth, ShapeDepth);
+            const float StiltX = (ShapeWidth * 0.5f - 90.0f) * Plot.Scale;
+            const float StiltY = (ShapeDepth * 0.5f - 90.0f) * Plot.Scale;
             for (int Index = 0; Index < 4; ++Index)
             {
-                const FVector3 Local{((Index & 1) ? 110.0f : -110.0f) * Plot.Scale, ((Index & 2) ? 85.0f : -85.0f) * Plot.Scale, Height * 0.5f};
+                const FVector3 Local{(Index & 1) ? StiltX : -StiltX, (Index & 2) ? StiltY : -StiltY, Height * 0.5f};
                 Item(ERole::Stilt, Add({Plot.Center.X, Plot.Center.Y, 0.0f}, RotateLocal(Local, Plot.Yaw)), {0.28f * Plot.Scale, 0.28f * Plot.Scale, Height / 100.0f}, 0.0f, 0.0f, 0.0f, HouseIndex, Plot.Center);
             }
         };

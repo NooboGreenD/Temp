@@ -126,7 +126,7 @@ namespace MedievalVillage::Layout
     inline std::vector<float> DressingRoadSamples(float Length, float Density)
     {
         if (!std::isfinite(Length) || Length <= 0.0f) return {};
-        const int Requested = static_cast<int>(std::ceil(std::min(Length, 2900.0f * 14.0f) / 2900.0f));
+        const int Requested = static_cast<int>(std::ceil(std::min(Length, 1400.0f * 14.0f) / 1400.0f));
         const int BaseParts = ClampInt(Requested, 1, 8), FineParts = Density >= 1.5f ? ClampInt(Requested, 1, 14) : BaseParts;
         // Preserve coarse positions even when a long road gains a finer partition at higher density.
         std::vector<float> Samples;
@@ -234,7 +234,7 @@ namespace MedievalVillage::Layout
             {
                 if (HasWholeHouse(S, House.HouseIndex, House.District) || S.bHouseFloorWhole) continue;
                 const float Front = HouseFront(House) * 0.5f, Side = HouseSide(House) * 0.5f;
-                const float Scale = House.Role == ERole::House ? House.Scale.X : House.Scale.X / 4.0f;
+                const float Scale = House.Scale.X / 4.0f; // scene units -> legacy lot factor (400 uu base)
                 const bool bMarsh = S.Format == EFormat::VillageMarsh;
                 const int Pick = House.HouseIndex % 6;
                 const EDistrictType Type = House.DistrictType;
@@ -322,11 +322,19 @@ namespace MedievalVillage::Layout
                     const float Y = static_cast<float>(SideIndex) * (Side + 175.0f * Scale);
                     FVector3 P = At(X, Y);
                     const float FenceRadius = S.bFenceWhole ? 100.0f * S.FenceScale : 62.5f * Scale;
-                    if (!Clear(P, FenceRadius, true))
+                    // The flank can run into the street corridor or the neighbour lot on wide rings,
+                    // so the run steps deeper behind the house before giving up on the yard.
+                    bool bFencePlaced = Clear(P, FenceRadius, true);
+                    for (int Attempt = 1; Attempt < 4 && !bFencePlaced; ++Attempt)
                     {
-                        P = At(X, -Y);
-                        if (!Clear(P, FenceRadius, true)) continue;
+                        const float TryX = X - static_cast<float>(Attempt / 2) * 140.0f * Scale;
+                        const float TryY = (Attempt % 2 ? -Y : Y);
+                        const FVector3 Candidate = At(TryX, TryY);
+                        if (!Clear(Candidate, FenceRadius, true)) continue;
+                        P = Candidate;
+                        bFencePlaced = true;
                     }
+                    if (!bFencePlaced) continue;
                     if (!S.bFenceWhole) P.Z += 50.0f * S.FenceScale;
                     Emit(ERole::YardFence, P, S.bFenceWhole ? FVector3{S.FenceScale, S.FenceScale, S.FenceScale} : FVector3{1.25f * Scale, 0.35f * S.FenceScale, 0.9f * S.FenceScale}, House.Yaw, &House);
                 }
@@ -341,7 +349,8 @@ namespace MedievalVillage::Layout
             const float Base = Plaza.Location.Z + Plaza.Scale.Z * 50.0f;
             const int Count = Radius < 500.0f ? 4 : (Radius < 2000.0f ? 6 : 8);
             const int PublicCount = S.SettlementDensity < 0.5f ? 2 : Count;
-            const int Extra = S.SettlementDensity >= 1.5f ? 4 : 0;
+            // The top tier earns a denser plaza ring so public dressing keeps growing past 1.5.
+            const int Extra = S.SettlementDensity >= 1.9f ? 8 : (S.SettlementDensity >= 1.5f ? 4 : 0);
             const auto Public = [&](ERole Role, float Angle, float R, const FVector3& Scale, float RadiusClear, float Yaw = 0.0f)
             {
                 FVector3 P = Add(Plaza.Location, Polar(R, Angle)); P.Z = Base + Scale.Z * 50.0f;
@@ -349,12 +358,15 @@ namespace MedievalVillage::Layout
                 Emit(Role, P, Scale, Yaw, nullptr, false, 0.0f, &Plaza);
                 return true;
             };
+            bool bFountain = false;
             if (S.bProps && S.bWater && S.SettlementDensity >= 0.75f && Radius > 280.0f && PlazaIndex % 2 == 0)
-                Public(ERole::Fountain, 45.0f, Radius * 0.72f, {1.25f, 1.25f, 1.10f}, 70.0f);
+                bFountain = Public(ERole::Fountain, 45.0f, Radius * 0.72f, {1.25f, 1.25f, 1.10f}, 70.0f);
             for (int Index = 0; Index < PublicCount + Extra; ++Index)
             {
                 const bool bExtra = Index >= PublicCount;
                 const int Slot = bExtra ? Index - PublicCount : Index;
+                // The fountain owns the 45-degree slot; the extra ring fills the gap it leaves.
+                if (bFountain && !bExtra && Slot == 0) continue;
                 const float Angle = 45.0f + 360.0f * (static_cast<float>(Slot) + (bExtra ? 0.5f : 0.0f)) / static_cast<float>(Count);
                 const float R = Radius * (bExtra ? 0.65f : 0.78f);
                 const int Kind = (Slot + static_cast<int>(PlazaIndex)) % 4;
@@ -419,21 +431,30 @@ namespace MedievalVillage::Layout
                 if (!bProp && !bDetail && !bCurb && !bPaving) continue;
                 const float Offset = Road.Width * 0.5f + 145.0f;
                 FVector3 P = Add(Mid, {N.X * static_cast<float>(Side) * Offset, N.Y * static_cast<float>(Side) * Offset, 0.0f});
-                if (RoadBlockedAt(P, 65.0f, I) || Hit(P, 60.0f) || PathBlocked(S, P, 65.0f) || PlazaBlocked(P, 35.0f)) continue;
+                const bool bFurnOk = !RoadBlockedAt(P, 65.0f, I) && !Hit(P, 60.0f) && !PathBlocked(S, P, 65.0f) && !PlazaBlocked(P, 35.0f);
                 const FVector3 Curb = Add(Mid, {N.X * static_cast<float>(Side) * (Road.Width * 0.5f + 35.0f), N.Y * static_cast<float>(Side) * (Road.Width * 0.5f + 35.0f), 0.0f});
-                if (RoadBlockedAt(Curb, 20.0f, I) || Hit(Curb, 15.0f) || PathBlocked(S, Curb, 20.0f) || PlazaBlocked(Curb, 15.0f)) continue;
+                const bool bCurbOk = !RoadBlockedAt(Curb, 20.0f, I) && !Hit(Curb, 15.0f) && !PathBlocked(S, Curb, 20.0f) && !PlazaBlocked(Curb, 15.0f);
+                FVector3 Pavement = Add(Mid, {N.X * static_cast<float>(Side) * (Road.Width * 0.5f + 85.0f), N.Y * static_cast<float>(Side) * (Road.Width * 0.5f + 85.0f), 0.0f});
+                const bool bPavOk = !RoadBlockedAt(Pavement, 25.0f, I) && !Hit(Pavement, 20.0f) && !PathBlocked(S, Pavement, 25.0f) && !PlazaBlocked(Pavement, 20.0f);
+                if (!bFurnOk && !bCurbOk && !bPavOk) continue;
                 --Budget;
-                if (bCurb) Emit(ERole::StreetCurb, {Curb.X, Curb.Y, Curb.Z + 9.0f}, {1.25f, 0.65f, 0.18f}, Yaw + (Side > 0 ? 0.0f : 180.0f), nullptr, Road.bSpline, Mid.Z);
-                if (bPaving)
+                // The top density tier doubles the street layer: curbs and paving share the
+                // sample but sit at their own offsets, so the public count keeps growing there
+                // the furniture ring around an occupied spot cannot.
+                const bool bDoubleStreet = S.SettlementDensity >= 1.9f;
+                if (bCurb && bCurbOk) Emit(ERole::StreetCurb, {Curb.X, Curb.Y, Curb.Z + 9.0f}, {1.25f, 0.65f, 0.18f}, Yaw + (Side > 0 ? 0.0f : 180.0f), nullptr, Road.bSpline, Mid.Z);
+                if ((bPaving || bDoubleStreet) && bPavOk)
                 {
-                    const FVector3 Pavement = Add(Mid, {N.X * static_cast<float>(Side) * (Road.Width * 0.5f + 85.0f), N.Y * static_cast<float>(Side) * (Road.Width * 0.5f + 85.0f), 0.0f});
                     Emit(ERole::StreetPaving, {Pavement.X, Pavement.Y, Pavement.Z + 8.0f}, {1.25f, 0.95f, 0.08f}, Yaw, nullptr, Road.bSpline, Mid.Z);
                 }
-                if (bDetail && Code == 0) Emit(ERole::StreetLantern, {P.X, P.Y, P.Z + 112.5f}, {0.65f, 0.65f, 2.25f}, Yaw, nullptr, Road.bSpline, Mid.Z);
-                if (bDetail && Code == 3) Emit(ERole::Bollard, {P.X, P.Y, P.Z + 45.0f}, {0.65f, 0.65f, 0.90f}, 0.0f, nullptr, Road.bSpline, Mid.Z);
-                if (bProp && Code == 1) Emit(ERole::StreetBench, {P.X, P.Y, P.Z + 37.5f}, {1.10f, 0.75f, 0.75f}, Yaw, nullptr, Road.bSpline, Mid.Z);
-                if (bProp && Code == 2) Emit(ERole::Planter, {P.X, P.Y, P.Z + 35.0f}, {0.90f, 0.90f, 0.70f}, Yaw, nullptr, Road.bSpline, Mid.Z);
-                if (bProp && Code == 4) Emit(ERole::NoticeBoard, {P.X, P.Y, P.Z + 62.5f}, {1.10f, 0.65f, 1.25f}, Yaw + 90.0f, nullptr, Road.bSpline, Mid.Z);
+                if (bFurnOk)
+                {
+                    if (bDetail && Code == 0) Emit(ERole::StreetLantern, {P.X, P.Y, P.Z + 112.5f}, {0.65f, 0.65f, 2.25f}, Yaw, nullptr, Road.bSpline, Mid.Z);
+                    if (bDetail && Code == 3) Emit(ERole::Bollard, {P.X, P.Y, P.Z + 45.0f}, {0.65f, 0.65f, 0.90f}, 0.0f, nullptr, Road.bSpline, Mid.Z);
+                    if (bProp && Code == 1) Emit(ERole::StreetBench, {P.X, P.Y, P.Z + 37.5f}, {1.10f, 0.75f, 0.75f}, Yaw, nullptr, Road.bSpline, Mid.Z);
+                    if (bProp && Code == 2) Emit(ERole::Planter, {P.X, P.Y, P.Z + 35.0f}, {0.90f, 0.90f, 0.70f}, Yaw, nullptr, Road.bSpline, Mid.Z);
+                    if (bProp && Code == 4) Emit(ERole::NoticeBoard, {P.X, P.Y, P.Z + 62.5f}, {1.10f, 0.65f, 1.25f}, Yaw + 90.0f, nullptr, Road.bSpline, Mid.Z);
+                }
             }
         }
     }
