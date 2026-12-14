@@ -170,7 +170,7 @@ def main():
     param_list = builder_params(builder)
     graph_params = {name for name, _ in param_list}
     all_names = declared(params)
-    check(len(param_list) == 113 and len(graph_params) == 113, "113 unique graph parameters")
+    check(len(param_list) == 116 and len(graph_params) == 116, "116 unique graph parameters")
     check(graph_params == forwarded(actor_cpp), "Actor forwards exactly the graph parameter set")
     check(graph_params <= all_names, "all graph parameters are named in the shared header")
     for name, kind in param_list:
@@ -184,10 +184,10 @@ def main():
         elif kind == "Bool":
             check(re.search(r"bool\s+" + name + r"\b", settings), f"boolean PCG property missing: {name}")
         elif kind == "Enum":
-            check(name == "SettlementFormat" or name in {"LandscapeMode", "DeformationMode"} or name.startswith("DistrictType"), f"unknown enum: {name}")
+            check(name == "SettlementFormat" or name in {"LandscapeMode", "DeformationMode", "ArchitectureStyle"} or name.startswith("DistrictType"), f"unknown enum: {name}")
     check(len([1 for name, kind in param_list if kind == "SoftObject" and name != "LandscapeActor"]) == 53, "53 optional mesh parameters")
     check(len([1 for _, kind in param_list if kind == "SoftObject"]) == 54, "54 typed soft references including Landscape")
-    check(len([1 for _, kind in param_list if kind == "Bool"]) == 25, "25 feature flags")
+    check(len([1 for _, kind in param_list if kind == "Bool"]) == 27, "27 feature flags")
     check("SetGraphParameter(Name, static_cast<uint64>(Value), StaticEnum<EVillageSettlementFormat>())" in actor_cpp, "enum is forwarded using the UE 5.8 explicit enum API")
     check("Out.LayoutJitter = Actor.LayoutJitter" in actor_cpp and "Out.LayoutJitter = S.LayoutJitter" in element, "jitter is forwarded to both Actor and PCG")
     check("ClampMax = \"2400\"" in actor and "ClampMax = \"2400\"" in settings, "large city house limit is exposed in Actor and PCG")
@@ -205,7 +205,7 @@ def main():
     for token in ("UpgradeGraph", "GraphHasRequiredParameters", "IsUpgradeParameter", "AddUserParameters(Missing)", "SaveAsset(Graph)", "GetOutermost()->IsDirty()", "HasConnection(Getter, Param.Name, LayoutNode, Param.Name)", "if (bNewGetter)"):
         check(token in builder, f"additive graph migration missing: {token}")
 
-    for name in ("MeshAttribute", "MaterialAttribute", "RoleAttribute", "ItemSeedAttribute", "DistrictAttribute", "HouseIndexAttribute", "HouseVariantAttribute", "DistrictTypeAttribute", "SplineGeneratedAttribute"):
+    for name in ("MeshAttribute", "MaterialAttribute", "RoleAttribute", "ItemSeedAttribute", "DistrictAttribute", "HouseIndexAttribute", "HouseVariantAttribute", "ArchitectureAttribute", "DistrictTypeAttribute", "SplineGeneratedAttribute"):
         check(name in all_names and f"MedievalVillage::Parameters::{name}" in element, f"output attribute missing: {name}")
     for token in ("FPCGMetadataAttribute<FSoftObjectPath>", "FPCGMetadataAttribute<FName>", "FPCGMetadataAttribute<int32>", "FTransform Local", "Local * SourceTransform", "Output.Pin = PCGPinConstants::DefaultOutputLabel", "IsCacheable"):
         check(token in element, f"PCG output contract missing: {token}")
@@ -233,11 +233,27 @@ def main():
     check("\"Landscape\"" in runtime_build and "\"Landscape\"" in editor_build, "Landscape module dependency")
 
     materials = re.findall(r"inline const TCHAR\* (Material\w+) = TEXT\(\"([^\"]+)\"\);", params)
-    check(len(materials) == 11, "11 material asset references")
+    check(len(materials) == 15, "15 material asset references")
     for name, path in materials:
         check(path.startswith("/Game/MedievalVillage/Materials/") and name in builder, f"material missing in builder: {name}")
     for name in ("FallbackCube", "FallbackCylinder", "FallbackCone", "GraphObject", "BlueprintObject"):
         check(name in params and name in builder, f"project asset not wired: {name}")
+    geometry = read(PUBLIC / "MedievalVillageGeometry.h")
+    primitive = read(EDITOR / "MedievalVillagePrimitiveBuilder.cpp")
+    mesh_enum = re.search(r"enum class EMesh\s*:\s*std::uint8_t\s*\{(.*?)\};", geometry, re.S)
+    check(mesh_enum is not None and len(re.findall(r"\b[A-Za-z_]\w*\b", mesh_enum.group(1))) - 1 == 49, "49 generated architecture meshes")
+    for token in ("ArchitectureMeshPath", "BuildArchitecture", "GeometryMaterials", "EMesh::Count", "EMaterial::Count"):
+        check(token in builder or token in primitive or token in params, f"architecture asset pipeline missing: {token}")
+    for token in ("GetPolygonGroupMaterialSlotNames", "SetStaticMaterials", "CTF_UseComplexAsSimple", "ReverseAllPolygonFacing", "ComputeTangentsAndNormals", "PrimaryMaterial(Type)", "for (int Index : Order)"):
+        check(token in primitive, f"architecture mesh construction missing: {token}")
+    for token in ("ArchitectureMeshFor", "ArchitectureName", "Geometry::Bounds", "Item.Architecture", "ArchitectureStyle", "IncludeInteriors", "IncludeStreetDetails"):
+        check(token in element or token in kernel or token in params, f"architecture PCG wiring missing: {token}")
+    check("Out.bInteriors = Actor.bIncludeInteriors" in actor_cpp and "Out.bInteriors = S.IncludeInteriors" in element, "interiors forwarded to Actor and PCG")
+    check("Out.bStreetDetails = Actor.bIncludeStreetDetails" in actor_cpp and "Out.bStreetDetails = S.IncludeStreetDetails" in element, "street details forwarded to Actor and PCG")
+    check("Out.bWallMeshCustom = !Actor.WallMesh.IsNull()" in actor_cpp and "Out.bWallMeshCustom = !S.WallMesh.IsNull()" in element, "custom wall replacement is forwarded")
+    for token in ("if (!S.UseDefaultMaterials || bCustomMesh)", "Generated != EMesh::Count && Mesh == ArchitecturePath(Generated)", "ResolveMaterial(*Settings, Layout, Item, Mesh, bCustomMesh)", "if (!S.RoofMesh.IsNull()) return PickMesh(S.RoofMesh, S.DefaultCubeMesh, bCustom)", "ExplicitMaterial(MaterialReference(S, Primary), Primary)", "ArchitectureMaterialPath(Type)"):
+        check(token in element, f"generated and legacy material fallback contract missing: {token}")
+    check("Name == P::IncludeInteriors" in builder and "Name == P::IncludeStreetDetails" in builder and "Name == P::ArchitectureStyle" in builder, "architecture parameters migrate existing graphs")
     check("FCString::Strcmp" in builder and "!Initialize(Asset)" in builder, "asset safety paths are present")
 
     doc = ROOT / "docs" / "FORMATS.md"
@@ -250,7 +266,7 @@ def main():
     for path in tracked:
         original = subprocess.check_output(["git", "show", f"HEAD:{path}"], cwd=ROOT)
         check((ROOT / path).read_bytes() == original, f"original PNG changed: {path}")
-    print("Integration contract: 41 formats, 113 parameters, 53 meshes, 11 materials, 10 unchanged PNGs; OK")
+    print("Integration contract: 41 formats, 116 parameters, 53 optional meshes, 49 generated meshes, 15 materials, 10 unchanged PNGs; OK")
 
 
 if __name__ == "__main__":

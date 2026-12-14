@@ -65,6 +65,17 @@ enum class EVillageDistrictType : uint8
     Military = 8 UMETA(DisplayName = "Military")
 };
 
+/** Automatic architecture varies deterministically by district, format and seed. */
+UENUM(BlueprintType)
+enum class EVillageArchitectureStyle : uint8
+{
+    Auto = 0 UMETA(DisplayName = "Auto / district and seed"),
+    Medieval = 1 UMETA(DisplayName = "Medieval / plaster and tile"),
+    TimberFrame = 2 UMETA(DisplayName = "Timber-frame / half timbering"),
+    Gothic = 3 UMETA(DisplayName = "Gothic / stone and slate"),
+    Steampunk = 4 UMETA(DisplayName = "Steampunk / metal and brass")
+};
+
 UENUM(BlueprintType)
 enum class EVillageLandscapeMode : uint8
 {

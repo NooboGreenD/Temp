@@ -1,4 +1,5 @@
 #include "MedievalVillageLayout.h"
+#include "MedievalVillageGeometry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -7,9 +8,11 @@
 #include <limits>
 #include <utility>
 #include <string>
+#include <set>
 #include <vector>
 
 namespace L = MedievalVillage::Layout;
+namespace G = MedievalVillage::Geometry;
 
 namespace
 {
@@ -44,7 +47,7 @@ namespace
             A.HouseVariant == B.HouseVariant && A.DistrictType == B.DistrictType && A.bSplineGenerated == B.bSplineGenerated &&
             Same(A.TerrainNormal, B.TerrainNormal) && Close(A.SplineOffset, B.SplineOffset) && A.bHasSegment == B.bHasSegment &&
             Same(A.SegmentA, B.SegmentA) && Same(A.SegmentB, B.SegmentB) && Close(A.SegmentWidth, B.SegmentWidth) &&
-            Close(A.SegmentHeight, B.SegmentHeight) && A.bTerrainProjected == B.bTerrainProjected && A.bWallModule == B.bWallModule;
+            Close(A.SegmentHeight, B.SegmentHeight) && A.bTerrainProjected == B.bTerrainProjected && A.bWallModule == B.bWallModule && A.Architecture == B.Architecture;
     }
 
     bool Same(const std::vector<L::FItem>& A, const std::vector<L::FItem>& B)
@@ -169,7 +172,7 @@ namespace
         Expect(Count(Items, L::ERole::Plaza) == 1, "default plaza");
         Expect(Count(Items, L::ERole::Roof) == 16, "default two roof parts per house");
         Expect(Count(Items, L::ERole::Door) == 9, "default house and tower doors");
-        Expect(Count(Items, L::ERole::Window) == 17, "default house and tower windows");
+        Expect(Count(Items, L::ERole::Window) == 49, "default front, side, back, gable and tower windows");
         Expect(Count(Items, L::ERole::WellBase) == 1, "default well base");
         Expect(Count(Items, L::ERole::TowerWall) == 1, "default tower wall");
         Expect(Count(Items, L::ERole::Trunk) == 12, "default twelve trees");
@@ -773,6 +776,108 @@ namespace
         Expect(Items.size() >= 8 && bPivot, "curved Landscape and custom road pivot remain aligned after adaptive subdivision");
     }
 
+    bool RayHits(const G::FMesh& Mesh, const G::FPoint& Origin, const G::FPoint& Direction)
+    {
+        const auto Cross = [](const G::FPoint& A, const G::FPoint& B) { return G::FPoint{A.Y*B.Z-A.Z*B.Y,A.Z*B.X-A.X*B.Z,A.X*B.Y-A.Y*B.X}; };
+        const auto Sub = [](const G::FPoint& A, const G::FPoint& B) { return G::FPoint{A.X-B.X,A.Y-B.Y,A.Z-B.Z}; };
+        const auto Dot = [](const G::FPoint& A, const G::FPoint& B) { return A.X*B.X+A.Y*B.Y+A.Z*B.Z; };
+        for (const G::FFace& Face : Mesh.Faces) for (int Index = 1; Index + 1 < Face.Count; ++Index)
+        {
+            const G::FPoint& A = Mesh.Vertices[Face.Vertices[0]]; const G::FPoint& B = Mesh.Vertices[Face.Vertices[Index]]; const G::FPoint& C = Mesh.Vertices[Face.Vertices[Index+1]];
+            const G::FPoint E1 = Sub(B,A), E2 = Sub(C,A), P = Cross(Direction,E2);
+            const float Det = Dot(E1,P); if (std::abs(Det) < 1e-6f) continue;
+            const float Inv = 1.0f / Det; const G::FPoint T = Sub(Origin,A); const float U = Dot(T,P)*Inv; if (U < -1e-5f || U > 1.0f+1e-5f) continue;
+            const G::FPoint Q = Cross(T,E1); const float V = Dot(Direction,Q)*Inv; if (V < -1e-5f || U+V > 1.0f+1e-5f) continue;
+            const float Distance = Dot(E2,Q)*Inv; if (Distance > 1e-5f && Distance < 1000.0f) return true;
+        }
+        return false;
+    }
+
+    void TestArchitectureGeometry()
+    {
+        Expect(static_cast<int>(G::EMesh::Count) == 49, "49 generated architecture meshes");
+        Expect(static_cast<int>(G::EMaterial::Count) == 15, "15 generated materials");
+        std::set<std::string> Names;
+        for (int Index = 0; Index < static_cast<int>(G::EMesh::Count); ++Index)
+        {
+            const G::EMesh Type = static_cast<G::EMesh>(Index); const G::FMesh Mesh = G::Build(Type);
+            Expect(!Mesh.Vertices.empty() && !Mesh.Faces.empty(), "architecture mesh has geometry");
+            Expect(std::any_of(Mesh.Faces.begin(),Mesh.Faces.end(),[Type](const G::FFace& Face) { return Face.Material == G::PrimaryMaterial(Type); }), "architecture primary material is present in the mesh");
+            Expect(Names.insert(G::MeshName(Type)).second, "architecture mesh names are unique");
+            G::FPoint Min{1e9f,1e9f,1e9f}, Max{-1e9f,-1e9f,-1e9f};
+            for (const G::FPoint& P : Mesh.Vertices)
+            {
+                Expect(std::isfinite(P.X) && std::isfinite(P.Y) && std::isfinite(P.Z), "architecture vertices are finite");
+                Min.X = std::min(Min.X,P.X); Min.Y = std::min(Min.Y,P.Y); Min.Z = std::min(Min.Z,P.Z); Max.X = std::max(Max.X,P.X); Max.Y = std::max(Max.Y,P.Y); Max.Z = std::max(Max.Z,P.Z);
+            }
+            const G::FBounds Bounds = G::Bounds(Type);
+            Expect(Close(Bounds.Min.X,Min.X) && Close(Bounds.Min.Y,Min.Y) && Close(Bounds.Min.Z,Min.Z) && Close(Bounds.Max.X,Max.X) && Close(Bounds.Max.Y,Max.Y) && Close(Bounds.Max.Z,Max.Z), "architecture bounds match all vertices");
+            for (const G::FFace& Face : Mesh.Faces)
+            {
+                Expect(Face.Count == 3 || Face.Count == 4, "architecture faces are triangles or quads");
+                Expect(Face.Material < G::EMaterial::Count, "architecture face material is valid");
+                for (int V = 0; V < Face.Count; ++V) Expect(Face.Vertices[V] >= 0 && Face.Vertices[V] < static_cast<int>(Mesh.Vertices.size()), "architecture face index is valid");
+                if (Face.Count >= 3)
+                {
+                    const G::FPoint& A = Mesh.Vertices[Face.Vertices[0]]; const G::FPoint& B = Mesh.Vertices[Face.Vertices[1]]; const G::FPoint& C = Mesh.Vertices[Face.Vertices[2]];
+                    const G::FPoint U{B.X-A.X,B.Y-A.Y,B.Z-A.Z}, V{C.X-A.X,C.Y-A.Y,C.Z-A.Z};
+                    const float X = U.Y*V.Z-U.Z*V.Y, Y = U.Z*V.X-U.X*V.Z, Z = U.X*V.Y-U.Y*V.X;
+                    Expect(X*X+Y*Y+Z*Z > 1e-8f, "architecture face is nondegenerate");
+                }
+            }
+        }
+        for (const G::EMesh Mesh : {G::EMesh::FacadeMedievalGround,G::EMesh::FacadeTimberGround,G::EMesh::FacadeGothicGround,G::EMesh::FacadeSteampunkGround,G::EMesh::FacadeMedievalUpper,G::EMesh::FacadeTimberUpper,G::EMesh::FacadeGothicUpper,G::EMesh::FacadeSteampunkUpper})
+            Expect(!RayHits(G::Build(Mesh),{0,0,0},{1,0,0}), "facade has a real center doorway opening");
+        for (const G::EMesh Mesh : {G::EMesh::SideMedieval,G::EMesh::SideTimber,G::EMesh::SideGothic,G::EMesh::SideSteampunk})
+            Expect(!RayHits(G::Build(Mesh),{0,0,0},{1,0,0}), "side and back walls have real window openings");
+        Expect(!RayHits(G::Build(G::EMesh::ShellMedieval),{-100,0,0},{1,0,0}), "house shell frame leaves the interior empty");
+        Expect(!RayHits(G::Build(G::EMesh::Floor),{-20,-25,-100},{0,0,1}), "interior floor leaves a stair opening");
+        Expect(!RayHits(G::Build(G::EMesh::Partition),{-100,0,0},{1,0,0}), "interior partition has a walkable doorway");
+        Expect(!RayHits(G::Build(G::EMesh::Gate),{0,-100,0},{0,1,0}), "city gate has a real passage");
+        Expect(!RayHits(G::Build(G::EMesh::TowerWall),{0,0,-35},{1,0,0}), "tower has a real ground doorway");
+        Expect(RayHits(G::Build(G::EMesh::TowerWall),{0,0,0},{1,0,0}), "tower doorway stops at a human-scale lintel");
+        Expect(!RayHits(G::Build(G::EMesh::Civic),{0,0,0},{1,0,0}), "civic building has a real doorway");
+        Expect(!RayHits(G::Build(G::EMesh::Civic),{0,0,33},{1,0,0}), "civic doorway opens through the arch");
+        Expect(!RayHits(G::Build(G::EMesh::Gate),{0,-100,35},{0,1,0}), "city gate passage opens through the arch");
+        Expect(!RayHits(G::Build(G::EMesh::FacadeGothicGround),{0,0,38},{1,0,0}), "gothic house arch is not a solid wall");
+        Expect(!RayHits(G::Build(G::EMesh::Gable),{-100,0,0},{1,0,0}), "gable attic window has a real opening");
+        Expect(G::Bounds(G::EMesh::Stair).Max.Z > 50.0f && G::Bounds(G::EMesh::FacadeGothicGround).Max.X > 50.0f, "architecture bounds include protruding rails and arches");
+    }
+
+    void TestArchitectureLayout()
+    {
+        L::FSettings S; S.HouseCount = 8; S.bTower = false; S.bTrees = false; S.bFences = false; S.bWell = false; S.bVeins = false;
+        const std::vector<L::FItem> Village = Build(S);
+        Expect(Count(Village,L::ERole::Facade) == 8 && Count(Village,L::ERole::SideWall) == 24 && Count(Village,L::ERole::Gable) == 16, "village has separate front, side, back and gable geometry");
+        Expect(Count(Village,L::ERole::Foundation) == 8 && Count(Village,L::ERole::InteriorCeiling) == 8 && Count(Village,L::ERole::Table) == 8 && Count(Village,L::ERole::Chair) == 16 && Count(Village,L::ERole::Hearth) == 8, "default village houses have interiors and furniture");
+        Expect(Count(Village,L::ERole::Paving) == 8 && Count(Village,L::ERole::Lantern) > 0 && Count(Village,L::ERole::Bench) > 0 && Count(Village,L::ERole::Sign) > 0 && Count(Village,L::ERole::Awning) > 0, "default village includes street dressing");
+        bool bStyle = false; for (const L::FItem& Item : Village) if (Item.HouseIndex >= 0) { bStyle = bStyle || Item.Architecture == L::EArchitectureStyle::TimberFrame; Expect(Item.Architecture != L::EArchitectureStyle::Auto, "house items carry resolved architecture"); }
+        Expect(bStyle, "automatic village architecture includes timber-frame houses");
+        S.bInteriors = false; const std::vector<L::FItem> NoInterior = Build(S);
+        Expect(Count(NoInterior,L::ERole::InteriorFloor) == 0 && Count(NoInterior,L::ERole::InteriorCeiling) == 0 && Count(NoInterior,L::ERole::Stair) == 0 && Count(NoInterior,L::ERole::Table) == 0 && Count(NoInterior,L::ERole::Chair) == 0 && Count(NoInterior,L::ERole::Hearth) == 0, "interior switch removes floors and furniture");
+        Expect(Count(NoInterior,L::ERole::Facade) == 8 && Count(NoInterior,L::ERole::Foundation) == 8, "interior switch preserves exterior architecture and foundation");
+        S.bInteriors = true; S.bStreetDetails = false; const std::vector<L::FItem> NoStreet = Build(S);
+        Expect(Count(NoStreet,L::ERole::Paving) == 0 && Count(NoStreet,L::ERole::Lantern) == 0 && Count(NoStreet,L::ERole::Bench) == 0 && Count(NoStreet,L::ERole::Sign) == 0 && Count(NoStreet,L::ERole::Awning) == 0 && Count(NoStreet,L::ERole::Banner) == 0 && Count(NoStreet,L::ERole::Crate) == 8, "street switch is independent of exterior props");
+        S.bProps = false; const std::vector<L::FItem> NoProps = Build(S);
+        Expect(Count(NoProps,L::ERole::Table) == 0 && Count(NoProps,L::ERole::Chair) == 0 && Count(NoProps,L::ERole::Hearth) == 0 && Count(NoProps,L::ERole::InteriorCeiling) == 8, "props switch removes furniture but retains interior structure");
+        S = {}; S.Format = L::EFormat::CityGrid; S.HouseCount = 1; S.CityFloors = 3; S.ArchitectureStyle = L::EArchitectureStyle::Gothic; S.bTower = false;
+        const std::vector<L::FItem> City = Build(S);
+        Expect(Count(City,L::ERole::Facade) == 1 && Count(City,L::ERole::FacadeUpper) == 2 && Count(City,L::ERole::SideWall) == 9, "city has one facade per floor and real side/back walls");
+        Expect(Count(City,L::ERole::InteriorFloor) == 2 && Count(City,L::ERole::Stair) == 2 && Count(City,L::ERole::Partition) == 2 && Count(City,L::ERole::Bed) == 2 && Count(City,L::ERole::Balcony) == 1, "city floors are connected and furnished with balconies");
+        for (const L::FItem& Item : City) if (Item.HouseIndex >= 0) Expect(Item.Architecture == L::EArchitectureStyle::Gothic, "explicit architecture style applies to every house part");
+        const auto Door = std::find_if(City.begin(),City.end(),[](const L::FItem& Item) { return Item.Role == L::ERole::Door && Item.HouseIndex >= 0; });
+        const auto Wall = std::find_if(City.begin(),City.end(),[](const L::FItem& Item) { return Item.Role == L::ERole::Wall && Item.HouseIndex >= 0; });
+        Expect(Door != City.end() && Wall != City.end() && Close(Door->Scale.Z,2.0f) && Close(Door->Yaw-Wall->Yaw,80.0f,0.01f), "door is open at an angle to the house facade");
+        S.bProps = false; const std::vector<L::FItem> NoCityProps = Build(S);
+        Expect(Count(NoCityProps,L::ERole::Partition) == 2 && Count(NoCityProps,L::ERole::Stair) == 2 && Count(NoCityProps,L::ERole::Bed) == 0, "interior partitions and stairs are structural and independent of props");
+        S.bProps = true;
+        S.bHouseWhole = true; const std::vector<L::FItem> Whole = Build(S);
+        Expect(Count(Whole,L::ERole::House) == 1 && Count(Whole,L::ERole::Facade) == 0 && Count(Whole,L::ERole::InteriorFloor) == 0, "whole house override remains authoritative");
+        S.bHouseWhole = false; S.bWallMeshCustom = true; const std::vector<L::FItem> CustomWall = Build(S);
+        Expect(Count(CustomWall,L::ERole::Wall) == 1 && Count(CustomWall,L::ERole::Facade) == 0 && Count(CustomWall,L::ERole::SideWall) == 0, "custom wall mesh replaces generated facade and side panels");
+        S.ArchitectureStyle = static_cast<L::EArchitectureStyle>(255); Expect(L::Sanitize(S).ArchitectureStyle == L::EArchitectureStyle::Auto, "invalid architecture style falls back to auto");
+    }
+
     void TestSanitizeAndExtremeValues()
     {
         L::FSettings S;
@@ -828,6 +933,8 @@ int main()
     TestWallAndRoadModules();
     TestDistrictStreetFrontage();
     TestRoadTerrainContinuity();
+    TestArchitectureGeometry();
+    TestArchitectureLayout();
     TestSanitizeAndExtremeValues();
     std::cout << Assertions << " assertions, " << Failures << " failures\n";
     return Failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
