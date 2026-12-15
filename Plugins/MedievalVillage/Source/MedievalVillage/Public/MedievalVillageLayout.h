@@ -78,7 +78,7 @@ namespace MedievalVillage::Layout
     struct FSettings
     {
         int HouseCount = -1;
-        int TreeCount = 12;
+        int TreeCount = 24;
         float Radius = -1.0f;
         float HouseScale = 1.0f;
         float TreeScale = 1.0f;
@@ -275,7 +275,7 @@ namespace MedievalVillage::Layout
         }
         switch (Format)
         {
-            case EFormat::VillageRing: return 32;
+            case EFormat::VillageRing: return 36;
             case EFormat::VillageStation: return 24;
             case EFormat::VillageHill: case EFormat::VillageSteppeMill: return 20;
             case EFormat::VillageSteppeFort: case EFormat::VillageMarshPump: return 32;
@@ -558,37 +558,49 @@ namespace MedievalVillage::Layout
 
         if (S.bGround)
         {
-            EmitItem(ERole::Ground, {0.0f, 0.0f, -10.0f}, {S.Radius * 2.6f / 100.0f, S.Radius * 2.6f / 100.0f, 0.20f});
+            EmitItem(ERole::Ground, {0.0f, 0.0f, -10.0f}, {S.Radius * 5.4f / 100.0f, S.Radius * 5.4f / 100.0f, 0.20f});
         }
 
         if (S.bRoads)
         {
             EmitItem(ERole::Road, {0.0f, 0.0f, 2.0f}, {S.Radius * 1.78f / 100.0f, S.StreetWidth / 100.0f, 0.10f});
             EmitItem(ERole::Road, {0.0f, 0.0f, 2.0f}, {S.StreetWidth / 100.0f, S.Radius * 1.78f / 100.0f, 0.10f});
-            EmitItem(ERole::Plaza, {0.0f, 0.0f, 4.0f}, {7.2f, 7.2f, 0.12f});
+            EmitItem(ERole::Plaza, {0.0f, 0.0f, 4.0f}, {28.0f, 28.0f, 0.12f});
         }
 
-        const int RingCountTotal = S.HouseCount <= 16 ? 1 : ((S.HouseCount + 15) / 16);
-        for (int Index = 0; Index < S.HouseCount; ++Index)
+        // Arc-fill rings: each ring hosts as many 2240 uu fronts as its
+        // circumference allows, so the rows line the ring streets like the
+        // reference circular town. The three-quarter-step phase keeps the
+        // inner row clear of the gate tower and leaves the cross-road
+        // corridors open on every axis.
+        int RingCountTotal = 0;
+        for (int Index = 0; Index < S.HouseCount;)
         {
-            const int Ring = Index / 16;
-            const int RingIndex = Index % 16;
-            const int RingCount = S.HouseCount - Ring * 16 < 16 ? S.HouseCount - Ring * 16 : 16;
-            // Wide blocks need deep rings: the inner circle alone has to
-            // host sixteen 2240 uu fronts with a solver gap between them.
-            const float RingRadius = S.Radius * (RingCountTotal == 1 ? 1.03f : (RingCountTotal == 2 ? (Ring == 0 ? 1.03f : 1.58f) : (Ring == 0 ? 1.03f : (Ring == 1 ? 1.58f : 2.10f + 0.40f * static_cast<float>(Ring - 2)))));
-            const float Angle = (Ring % 2 ? 70.0f : 25.0f) + 360.0f * static_cast<float>(RingIndex) / static_cast<float>(RingCount);
-            const float Radians = Angle * Pi / 180.0f;
-            const float Jitter = (Unit(S.Seed, 1000 + Index) - 0.5f) * S.Radius * 0.025f * S.LayoutJitter;
-            const FVector3 Center{std::cos(Radians) * (RingRadius + Jitter), std::sin(Radians) * (RingRadius + Jitter), 0.0f};
-            const float Facing = Angle + 180.0f;
-            const float Scale = EffectiveHouseScale(S, RingCount, RingRadius);
-            const auto EmitHouse = [&](ERole Role, const FVector3& Location, const FVector3& ItemScale, float Pitch, float Yaw, float Roll, int District, int HouseIndex, const FVector3& Anchor)
+            const int Ring = RingCountTotal;
+            const float RingRadius = S.Radius * (Ring == 0 ? 1.03f : (Ring == 1 ? 1.58f : 2.10f + 0.40f * static_cast<float>(Ring - 2)));
+            // Arcs must keep the yard dressing deterministic: the inner
+            // ring holds 16 fronts (3276 uu step) and outer rings 20
+            // (4021 uu step), the envelopes that stay seed-stable.
+            const float RingGap = Ring == 0 ? 1000.0f : 1700.0f;
+            const int Capacity = std::max(1, static_cast<int>(2.0f * Pi * RingRadius / (2240.0f + RingGap)));
+            const int RingCount = std::min(Capacity, S.HouseCount - Index);
+            const float Step = 360.0f / static_cast<float>(RingCount);
+            for (int RingIndex = 0; RingIndex < RingCount; ++RingIndex, ++Index)
             {
-                (void)District;
-                EmitItem(Role, Location, ItemScale, Pitch, Yaw, Roll, HouseIndex, Anchor);
-            };
-            BuildHouse(S, FPlot{Center, Facing, Scale, 0}, Index, EmitHouse, 0);
+                const float Angle = 0.75f * Step + Step * static_cast<float>(RingIndex);
+                const float Radians = Angle * Pi / 180.0f;
+                const float Jitter = (Unit(S.Seed, 1000 + Index) - 0.5f) * S.Radius * 0.025f * S.LayoutJitter;
+                const FVector3 Center{std::cos(Radians) * (RingRadius + Jitter), std::sin(Radians) * (RingRadius + Jitter), 0.0f};
+                const float Facing = Angle + 180.0f;
+                const float Scale = EffectiveHouseScale(S, RingCount, RingRadius);
+                const auto EmitHouse = [&](ERole Role, const FVector3& Location, const FVector3& ItemScale, float Pitch, float Yaw, float Roll, int District, int HouseIndex, const FVector3& Anchor)
+                {
+                    (void)District;
+                    EmitItem(Role, Location, ItemScale, Pitch, Yaw, Roll, HouseIndex, Anchor);
+                };
+                BuildHouse(S, FPlot{Center, Facing, Scale, 0}, Index, EmitHouse, 0);
+            }
+            ++RingCountTotal;
         }
 
         if (S.bWell)

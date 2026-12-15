@@ -128,7 +128,7 @@ namespace
     };
 
     const FFormatCase Formats[] = {
-        {L::EFormat::VillageRing, "VillageRing", 32, 0, 1},
+        {L::EFormat::VillageRing, "VillageRing", 36, 0, 1},
         {L::EFormat::VillageStation, "VillageStation", 24, 0, 1},
         {L::EFormat::VillageClearing, "VillageClearing", 22, 0, 1},
         {L::EFormat::VillageRiver, "VillageRiver", 28, 0, 1},
@@ -201,18 +201,18 @@ namespace
     {
         const L::FSettings S;
         const std::vector<L::FItem> Items = Build(S);
-        Expect(Houses(Items) == 32, "default ring has thirty-two houses");
+        Expect(Houses(Items) == 36, "default ring has thirty-six houses");
         Expect(Count(Items, L::ERole::Ground) == 1, "default ground");
         Expect(Count(Items, L::ERole::Road) == 2, "default cross roads");
         Expect(Count(Items, L::ERole::Plaza) == 1, "default plaza");
-        Expect(Count(Items, L::ERole::Roof) == 64, "default two roof parts per house");
-        Expect(Count(Items, L::ERole::Door) == 33, "default house and tower doors");
-        Expect(Count(Items, L::ERole::Window) == 193, "default front, side, back, gable and tower windows");
+        Expect(Count(Items, L::ERole::Roof) == 72, "default two roof parts per house");
+        Expect(Count(Items, L::ERole::Door) == 37, "default house and tower doors");
+        Expect(Count(Items, L::ERole::Window) == 217, "default front, side, back, gable and tower windows");
         Expect(Count(Items, L::ERole::WellBase) == 1, "default well base");
         Expect(Count(Items, L::ERole::TowerWall) == 1, "default tower wall");
-        Expect(Count(Items, L::ERole::Trunk) == 12, "default twelve trees");
-        Expect(Count(Items, L::ERole::Canopy) == 24, "default two canopy instances per tree");
-        Expect(Count(Items, L::ERole::Crate) == 32 && Count(Items, L::ERole::Barrel) == 32, "default props");
+        Expect(Count(Items, L::ERole::Trunk) == 24, "default twenty-four trees");
+        Expect(Count(Items, L::ERole::Canopy) == 48, "default two canopy instances per tree");
+        Expect(Count(Items, L::ERole::Crate) == 36 && Count(Items, L::ERole::Barrel) == 36, "default props");
         Expect(Count(Items, L::ERole::Vein) == 1, "default vein marker");
         for (const L::FItem& Item : Items)
         {
@@ -255,18 +255,18 @@ namespace
         L::FSettings S;
         S.bGround = S.bRoads = S.bTower = S.bWell = S.bTrees = S.bFences = S.bProps = S.bDetails = S.bVeins = false;
         const std::vector<L::FItem> Minimal = Build(S);
-        Expect(Houses(Minimal) == 32, "features off retain houses");
-        Expect(Count(Minimal, L::ERole::Roof) == 64, "features off retain house roofs");
+        Expect(Houses(Minimal) == 36, "features off retain houses");
+        Expect(Count(Minimal, L::ERole::Roof) == 72, "features off retain house roofs");
         Expect(Count(Minimal, L::ERole::Ground) == 0 && Count(Minimal, L::ERole::Road) == 0 && Count(Minimal, L::ERole::TowerWall) == 0 && Count(Minimal, L::ERole::WellBase) == 0 && Count(Minimal, L::ERole::Trunk) == 0 && Count(Minimal, L::ERole::Fence) == 0 && Count(Minimal, L::ERole::FenceRail) == 0 && Count(Minimal, L::ERole::Crate) == 0 && Count(Minimal, L::ERole::Vein) == 0, "feature switches suppress respective roles");
         Expect(Count(Minimal, L::ERole::Door) == 0 && Count(Minimal, L::ERole::Window) == 0, "details suppress door and windows");
 
         S = {};
         S.bHouseWhole = S.bTowerWhole = S.bWellWhole = S.bTreeWhole = S.bFenceWhole = true;
         const std::vector<L::FItem> Whole = Build(S);
-        Expect(Count(Whole, L::ERole::House) == 32 && Count(Whole, L::ERole::Wall) == 0 && Count(Whole, L::ERole::Roof) == 0, "whole house replaces component parts");
+        Expect(Count(Whole, L::ERole::House) == 36 && Count(Whole, L::ERole::Wall) == 0 && Count(Whole, L::ERole::Roof) == 0, "whole house replaces component parts");
         Expect(Count(Whole, L::ERole::Tower) == 1 && Count(Whole, L::ERole::TowerWall) == 0 && Count(Whole, L::ERole::TowerRoof) == 0, "whole tower replaces component parts");
         Expect(Count(Whole, L::ERole::Well) == 1 && Count(Whole, L::ERole::WellBase) == 0, "whole well replaces component parts");
-        Expect(Count(Whole, L::ERole::Tree) == 12 && Count(Whole, L::ERole::Trunk) == 0 && Count(Whole, L::ERole::Canopy) == 0, "whole tree replaces component parts");
+        Expect(Count(Whole, L::ERole::Tree) == 24 && Count(Whole, L::ERole::Trunk) == 0 && Count(Whole, L::ERole::Canopy) == 0, "whole tree replaces component parts");
         Expect(Count(Whole, L::ERole::FencePost) == 0, "whole fence replaces posts");
         Expect(Count(Whole, L::ERole::FenceRail) == 4, "whole fence does not replace the separate Vein rails");
     }
@@ -627,7 +627,7 @@ namespace
         S.Streets.push_back({{{-3000.0f, 0.0f, 0.0f}, {3000.0f, 0.0f, 0.0f}}, false});
         S.bUseStreamSpline = true; S.bReplaceProceduralWater = true; S.Stream = {{{0.0f, -3000.0f, 0.0f}, {0.0f, 3000.0f, 0.0f}}, false};
         const auto Items = Build(S);
-        Expect(Houses(Items) == 32 && Count(Items, L::ERole::Road) == 1 && Count(Items, L::ERole::Water) == 1 && Count(Items, L::ERole::CanalBank) == 2 && Count(Items, L::ERole::Bridge) == 1, "spline replacement produces roads, stream, banks and a bridge");
+        Expect(Houses(Items) == 36 && Count(Items, L::ERole::Road) == 1 && Count(Items, L::ERole::Water) == 1 && Count(Items, L::ERole::CanalBank) == 2 && Count(Items, L::ERole::Bridge) == 1, "spline replacement produces roads, stream, banks and a bridge");
         bool bSpline = true, bHousesClear = true, bTreesClear = true;
         for (const L::FItem& Item : Items)
         {
@@ -1153,11 +1153,11 @@ namespace
         S = {}; S.bCourtyards = false; const std::vector<L::FItem> NoYards = Build(S);
         Expect(YardCount(NoYards) == 0 && PublicCount(NoYards) > 0 && InteriorClutter(NoYards) > 0, "courtyard switch is independent of public and interior details");
         S = {}; S.bStreetFurniture = false; const std::vector<L::FItem> NoPublic = Build(S);
-        Expect(PublicCount(NoPublic) == 0 && YardCount(NoPublic) > 0 && Count(NoPublic,L::ERole::Paving) == 32, "public switch is independent of house street details and yards");
+        Expect(PublicCount(NoPublic) == 0 && YardCount(NoPublic) > 0 && Count(NoPublic,L::ERole::Paving) == 36, "public switch is independent of house street details and yards");
         S = {}; S.bInteriorClutter = false; const std::vector<L::FItem> NoClutter = Build(S);
-        Expect(InteriorClutter(NoClutter) == 0 && RoofDetails(NoClutter) > 0 && Count(NoClutter,L::ERole::Table) == 32, "interior clutter switch preserves baseline furniture");
+        Expect(InteriorClutter(NoClutter) == 0 && RoofDetails(NoClutter) > 0 && Count(NoClutter,L::ERole::Table) == 36, "interior clutter switch preserves baseline furniture");
         S = {}; S.bRoofDetails = false; const std::vector<L::FItem> NoRoof = Build(S);
-        Expect(RoofDetails(NoRoof) == 0 && Count(NoRoof,L::ERole::WallTorch) > 0 && Count(NoRoof,L::ERole::Roof) == 64, "roof switch preserves baseline roofs and facade torches");
+        Expect(RoofDetails(NoRoof) == 0 && Count(NoRoof,L::ERole::WallTorch) > 0 && Count(NoRoof,L::ERole::Roof) == 72, "roof switch preserves baseline roofs and facade torches");
         S = {}; S.bFences = false; const std::vector<L::FItem> NoFences = Build(S);
         Expect(Count(NoFences,L::ERole::YardFence) == 0 && YardCount(NoFences) > 0, "fence switch suppresses yard fences without suppressing yards");
         S = {}; S.bFenceWhole = true; S.SettlementDensity = 2.0f; const std::vector<L::FItem> CustomFences = Build(S);
@@ -1217,7 +1217,7 @@ namespace
             if (Item.bDressingFromSpline) Expect(!Item.bSplineGenerated && Close(Item.Location.Z,500.0f + Item.SplineOffset), "spline furniture retains raw height without landscape and separate metadata");
         }
         Expect(std::any_of(Spline.begin(), Spline.end(), [](const L::FItem& Item) { return Item.bDressingFromSpline; }), "explicit roads create terrain-aware roadside dressing");
-        S.SettlementDensity = 2.0f; S.Streets = {{{{-150.0f,1000.0f,0.0f},{150.0f,1000.0f,0.0f}},false}};
+        S.SettlementDensity = 2.0f; S.Streets = {{{{-150.0f,3000.0f,0.0f},{150.0f,3000.0f,0.0f}},false}};
         Expect(Count(Build(S),L::ERole::StreetCurb) == 1, "short roads do not overlap dense curb samples");
         S.Streets = {{{{-3000.0f,0.0f,500.0f},{3000.0f,0.0f,500.0f}},false}};
         S.SettlementDensity = 1.0f;
