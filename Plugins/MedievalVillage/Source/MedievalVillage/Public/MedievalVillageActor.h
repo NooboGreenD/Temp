@@ -343,8 +343,14 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (ClampMin = "-5000", ClampMax = "5000", Units = "cm"))
     float FlattenHeightOffset = 0.0f;
 
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (DisplayName = "Create Own Landscape", Tooltip = "Editor only. When no Landscape is found for the village, spawn a flat Landscape sized to the city (2.6 x radius, centred on the actor) and use it as the base for projection and deformation. Created on Generate Village or Apply Landscape Deformation; removed by Clear Village or when this actor is deleted."))
+    bool bCreateOwnLandscape = false;
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Landscape", meta = (Tooltip = "Optional explicit Landscape; when empty the Landscape input or a Landscape beneath the village is used."))
     TSoftObjectPtr<ALandscape> LandscapeActor;
+
+    UPROPERTY(VisibleAnywhere, Category = "Village|Landscape", meta = (Tooltip = "Landscape spawned by Create Own Landscape; kept for reuse and destroyed with Clear Village or actor deletion."))
+    TSoftObjectPtr<ALandscape> GeneratedLandscape;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Village|Districts", meta = (DisplayName = "District 1 type"))
     EVillageDistrictType DistrictType1 = EVillageDistrictType::Auto;
@@ -432,6 +438,7 @@ protected:
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void BeginDestroy() override;
+    virtual void Destroyed() override;
 
 #if WITH_EDITOR
     virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
@@ -441,6 +448,7 @@ protected:
 
 private:
     bool ConfigurePCG();
+    void DestroyGeneratedLandscape();
     void UpdateBounds();
     void RequestGeneration(bool bManual = false);
     void RunGeneration();
