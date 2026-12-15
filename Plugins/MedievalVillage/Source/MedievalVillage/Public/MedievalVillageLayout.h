@@ -298,9 +298,9 @@ namespace MedievalVillage::Layout
             case EFormat::CityGrid: return 160;
             case EFormat::CityCrossingDyuker: return 96;
             case EFormat::CityGovernorateFactory: return 112;
-            case EFormat::CityRadial: return 88;
+            case EFormat::CityRadial: return 104;
             case EFormat::CityOkoCathedral: return 80;
-            case EFormat::CityConcentric: return 144;
+            case EFormat::CityConcentric: return 140;
             case EFormat::CityIslands: case EFormat::CityTerraces: return 96;
             case EFormat::CityCanal: case EFormat::CityHarbor: return 64;
             case EFormat::CityTwoShores: return 58;
@@ -1184,7 +1184,7 @@ namespace MedievalVillage::Layout
                 // arc pitch holds the 2240 front apart, and each ring
                 // phases itself so the four cross axes land in a gap.
                 static const float RingRadii[] = {0.185f, 0.30f, 0.415f, 0.68f, 0.878f};
-                static const int RingCum[] = {10, 26, 48, 84, 131};
+                static const int RingCum[] = {8, 23, 45, 83, 131};
                 const int Bands = S.DistrictCount > 0 ? S.DistrictCount : 3;
                 int Ring = 0;
                 while (Ring < 4 && Index >= (Count * RingCum[Ring]) / 131) ++Ring;
@@ -1221,9 +1221,9 @@ namespace MedievalVillage::Layout
                 // at 0.065 R so inner rows clear the avenue itself and
                 // the road-push pass never nudges them into a neighbour.
                 static const float BandLo[] = {0.260f, 0.518f, 0.845f};
-                static const float BandHi[] = {0.357f, 0.695f, 0.955f};
-                static const float BandW[] = {0.097f, 0.177f, 0.110f};
-                const float TotalW = 0.384f;
+                static const float BandHi[] = {0.357f, 0.675f, 0.955f};
+                static const float BandW[] = {0.097f, 0.157f, 0.110f};
+                const float TotalW = 0.364f;
                 const int Spokes = S.DistrictCount > 0 ? ClampInt(S.DistrictCount, 1, 8) : 8;
                 const int Slots = (Count + Spokes - 1) / Spokes;
                 const int Spoke = Index % Spokes;
@@ -1938,8 +1938,48 @@ namespace MedievalVillage::Layout
                 }
                 if (Format != EFormat::VillageMarsh && Format != EFormat::CityShrineRing && Format != EFormat::TownKapishcheRing && Format != EFormat::TownSteppeRing)
                 {
-                    Segment(ERole::Road, {-0.88f * R, 0.0f, 3.0f}, {0.88f * R, 0.0f, 3.0f}, W * 0.75f, 10.0f);
-                    Segment(ERole::Road, {0.0f, -0.88f * R, 3.0f}, {0.0f, 0.88f * R, 3.0f}, W * 0.75f, 10.0f);
+                    if (Format == EFormat::CityConcentric)
+                    {
+                        // The house rings cross both axes, so the cross street
+                        // steps around each ring band (ring radius +/- radial
+                        // half extent + road half) instead of running under
+                        // the houses.
+                        static const float CrossRingRadii[] = {0.185f, 0.30f, 0.415f, 0.68f, 0.878f};
+                        const float Band = 1250.0f;
+                        const float MaxD = 0.88f * R;
+                        float CutLo[8], CutHi[8];
+                        int CutCount = 0;
+                        for (float Frac : CrossRingRadii)
+                        {
+                            const float Center = Frac * R;
+                            const float Lo = std::max(0.0f, Center - Band);
+                            const float Hi = std::min(MaxD, Center + Band);
+                            if (CutCount > 0 && Lo <= CutHi[CutCount - 1] + 600.0f)
+                                CutHi[CutCount - 1] = std::max(CutHi[CutCount - 1], Hi);
+                            else { CutLo[CutCount] = Lo; CutHi[CutCount] = Hi; ++CutCount; }
+                        }
+                        for (int Line = 0; Line < 2; ++Line)
+                        {
+                            for (int Side = 0; Side < 2; ++Side)
+                            {
+                                const float Sign = Side == 0 ? -1.0f : 1.0f;
+                                const auto DashStart = [&](float From) { return FVector3{Line == 0 ? Sign * From : 0.0f, Line == 0 ? 0.0f : Sign * From, 3.0f}; };
+                                const auto DashEnd = [&](float To) { return FVector3{Line == 0 ? Sign * To : 0.0f, Line == 0 ? 0.0f : Sign * To, 3.0f}; };
+                                float Prev = 0.0f;
+                                for (int Index = 0; Index < CutCount; ++Index)
+                                {
+                                    if (CutLo[Index] - Prev > 500.0f) Segment(ERole::Road, DashStart(Prev), DashEnd(CutLo[Index]), W * 0.75f, 10.0f);
+                                    Prev = CutHi[Index];
+                                }
+                                if (MaxD - Prev > 500.0f) Segment(ERole::Road, DashStart(Prev), DashEnd(MaxD), W * 0.75f, 10.0f);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        Segment(ERole::Road, {-0.88f * R, 0.0f, 3.0f}, {0.88f * R, 0.0f, 3.0f}, W * 0.75f, 10.0f);
+                        Segment(ERole::Road, {0.0f, -0.88f * R, 3.0f}, {0.0f, 0.88f * R, 3.0f}, W * 0.75f, 10.0f);
+                    }
                     EmitItem(ERole::Plaza, {0.0f, 0.0f, 6.0f}, {R * 0.15f / 100.0f, R * 0.15f / 100.0f, 0.12f});
                 }
             }
