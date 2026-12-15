@@ -10,6 +10,14 @@
 #include "Misc/CoreMisc.h"
 #include "StructUtils/PropertyBag.h"
 
+#if WITH_EDITOR
+#include "LandscapeInfo.h"
+#include "LandscapeProxy.h"
+#include "Materials/MaterialInterface.h"
+#include "ScopedTransaction.h"
+#include "UObject/UnrealType.h"
+#endif
+
 DEFINE_LOG_CATEGORY_STATIC(LogMedievalVillage, Log, All);
 
 namespace
@@ -164,7 +172,11 @@ namespace
         if (Out.bUseStreamSpline) Out.Stream = MedievalVillage::Terrain::ReadSpline(Actor.StreamSpline, Transform, Out.SplineSampleStep);
     }
 
-    ALandscape* ResolveActorLandscape(const AMedievalVillageActor& Actor)
+#if WITH_EDITOR
+    ALandscape* CreateOwnLandscape(AMedievalVillageActor& Actor);
+#endif
+
+    ALandscape* ResolveActorLandscape(AMedievalVillageActor& Actor)
     {
         if (ALandscape* Explicit = Actor.LandscapeActor.LoadSynchronous()) return Explicit;
         TArray<TWeakObjectPtr<ALandscapeProxy>> Landscapes;
@@ -181,6 +193,10 @@ namespace
             }
         }
         if (Unique.Num() == 1) for (ALandscape* Landscape : Unique) return Landscape;
+#if WITH_EDITOR
+        // No ready Landscape: the opt-in spawns a flat city-sized base instead.
+        if (Actor.bCreateOwnLandscape) return CreateOwnLandscape(Actor);
+#endif
         return nullptr;
     }
 
@@ -192,6 +208,55 @@ namespace
         return false;
 #endif
     }
+
+#if WITH_EDITOR
+    ALandscape* CreateOwnLandscape(AMedievalVillageActor& Actor)
+    {
+        UWorld* World = Actor.GetWorld();
+        if (!IsEditorWorld(World)) return nullptr;
+        if (ALandscape* Existing = Actor.GeneratedLandscape.LoadSynchronous()) return Existing;
+        const MedievalVillage::Layout::FSettings Settings = ActorSettings(Actor);
+        // The base covers the ground disc: a 2.6 x radius square centred on the actor.
+        const float Side = Settings.Radius * 2.6f;
+        int32 Section = 63;
+        int32 Components = FMath::CeilToInt(Side / (Section * 100.0f));
+        while (Components > 20 && Section < 511)
+        {
+            Section = Section * 2 + 1;
+            Components = FMath::CeilToInt(Side / (Section * 100.0f));
+        }
+        Components = FMath::Clamp(Components, 1, 20);
+        const int32 SizeX = Components * Section + 1;
+        const int32 SizeY = SizeX;
+        // Flat base: the mid height value is zero local height.
+        TArray<uint16> HeightData;
+        HeightData.Init(32768, SizeX * SizeY);
+        TMap<FGuid, TArray<uint16>> HeightDataPerLayers;
+        HeightDataPerLayers.Add(FGuid(), MoveTemp(HeightData));
+        TMap<FGuid, TArray<FLandscapeImportLayerInfo>> MaterialLayerDataPerLayers;
+        MaterialLayerDataPerLayers.Add(FGuid(), TArray<FLandscapeImportLayerInfo>());
+        FScopedTransaction Transaction(NSLOCTEXT("MedievalVillage", "CreateBaseLandscape", "Create Medieval Village base Landscape"));
+        const float Covered = static_cast<float>(Components * Section) * 100.0f;
+        const FVector Origin(Actor.GetActorLocation().X - Covered * 0.5f, Actor.GetActorLocation().Y - Covered * 0.5f, Actor.GetActorLocation().Z);
+        ALandscape* Landscape = World->SpawnActor<ALandscape>(ALandscape::StaticClass(), FTransform(FRotator::ZeroRotator, Origin), FActorSpawnParameters());
+        if (!Landscape) { Transaction.Cancel(); return nullptr; }
+        // Edit layers stay enabled so Apply Landscape Deformation can write its own layer.
+        Landscape->bCanHaveLayersContent = true;
+        Landscape->LandscapeMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/MedievalVillage/Materials/M_VillageGround.M_VillageGround"));
+        Landscape->SetActorLabel(FString::Printf(TEXT("%s Base Landscape"), *Actor.GetActorLabel()));
+        Landscape->Import(FGuid::NewGuid(), 0, 0, SizeX - 1, SizeY - 1, 1, Section, HeightDataPerLayers, nullptr, MaterialLayerDataPerLayers, ELandscapeImportAlphamapType::Additive);
+        Landscape->StaticLightingLOD = FMath::DivideAndRoundUp(FMath::CeilLogTwo((SizeX * SizeY) / (2048 * 2048) + 1), static_cast<uint32>(2));
+        if (ULandscapeInfo* Info = Landscape->GetLandscapeInfo()) Info->UpdateLayerInfoMap(Landscape);
+        Landscape->RegisterAllComponents();
+        FPropertyChangedEvent MaterialPropertyChangedEvent(FindFieldChecked<FProperty>(Landscape->GetClass(), FName("LandscapeMaterial")));
+        Landscape->PostEditChangeProperty(MaterialPropertyChangedEvent);
+        Landscape->PostEditChange();
+        Actor.GeneratedLandscape = Landscape;
+        Actor.LandscapeActor = Landscape;
+        UE_LOG(LogMedievalVillage, Log, TEXT("Created base Landscape (%d x %d quads) under %s."), SizeX, SizeY, *Actor.GetActorLabel());
+        return Landscape;
+    }
+#endif
 }
 
 AMedievalVillageActor::AMedievalVillageActor()
@@ -506,6 +571,11 @@ bool AMedievalVillageActor::ConfigurePCG()
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::DeformationBlendWidth, DeformationBlendWidth);
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::BuildingPadRadius, BuildingPadRadius);
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::FlattenHeightOffset, FlattenHeightOffset);
+    if (bCreateOwnLandscape)
+    {
+        // Spawns the city-sized base Landscape when the village has none; the pointer is forwarded below.
+        ResolveActorLandscape(*this);
+    }
     SetParameterIfPresent(Instance, MedievalVillage::Parameters::LandscapeActor, LandscapeActor.ToSoftObjectPath());
     SetEnvironmentEnum(Instance, MedievalVillage::Parameters::DistrictType1, DistrictType1);
     SetEnvironmentEnum(Instance, MedievalVillage::Parameters::DistrictType2, DistrictType2);
@@ -707,6 +777,26 @@ void AMedievalVillageActor::ClearVillage()
         }
         PCG->CleanupLocal(true);
     }
+    DestroyGeneratedLandscape();
+}
+
+void AMedievalVillageActor::DestroyGeneratedLandscape()
+{
+#if WITH_EDITOR
+    ALandscape* Generated = GeneratedLandscape.LoadSynchronous();
+    GeneratedLandscape.Reset();
+    if (LandscapeActor.LoadSynchronous() == Generated) LandscapeActor.Reset();
+    if (!IsValid(Generated) || !IsEditorWorld(GetWorld())) return;
+    FScopedTransaction Transaction(NSLOCTEXT("MedievalVillage", "DestroyBaseLandscape", "Remove Medieval Village base Landscape"));
+    Generated->Modify();
+    Generated->Destroy();
+#endif
+}
+
+void AMedievalVillageActor::Destroyed()
+{
+    DestroyGeneratedLandscape();
+    Super::Destroyed();
 }
 
 void AMedievalVillageActor::RegenerateVillage(int32 NewSeed)
