@@ -275,21 +275,34 @@ namespace MedievalVillage::Layout
         }
         switch (Format)
         {
-            case EFormat::VillageRing: case EFormat::VillageStation: return 16;
-            case EFormat::VillageHill: case EFormat::VillageSteppeMill: return 12;
-            case EFormat::VillageSteppeFort: case EFormat::VillageMarshPump: return 24;
-            case EFormat::VillageClearing: case EFormat::VillageRiver: return 20;
-            case EFormat::VillageMarsh: return 24;
-            case EFormat::TownGrid: case EFormat::TownFort: case EFormat::TownMarket: return 48;
-            case EFormat::TownIndustrial: return 56;
-            case EFormat::TownDunesCaravan: case EFormat::TownCrossingFerry: return 32;
-            case EFormat::TownKapishcheRing: case EFormat::TownKapishcheCamps: case EFormat::TownLowlandsBoiling:
-            case EFormat::TownBaronyCastle: case EFormat::TownBaronyCove: case EFormat::TownGovernorate: return 24;
-            case EFormat::TownSteppeRing: return 96;
-            case EFormat::CityCapital: case EFormat::CityCapitalVertical: return 72;
-            case EFormat::CityShrineRing: return 32;
-            case EFormat::TownDunes: case EFormat::TownMushroom: return 20;
-            case EFormat::CityGrid: case EFormat::CityCrossingDyuker: case EFormat::CityGovernorateFactory: return 96;
+            case EFormat::VillageRing: return 32;
+            case EFormat::VillageStation: return 24;
+            case EFormat::VillageHill: case EFormat::VillageSteppeMill: return 20;
+            case EFormat::VillageSteppeFort: case EFormat::VillageMarshPump: return 32;
+            case EFormat::VillageClearing: return 22;
+            case EFormat::VillageRiver: return 28;
+            case EFormat::VillageMarsh: return 32;
+            case EFormat::TownGrid: return 112;
+            case EFormat::TownFort: case EFormat::TownMarket: case EFormat::TownIndustrial: return 80;
+            case EFormat::TownDunesCaravan: return 48;
+            case EFormat::TownCrossingFerry: return 56;
+            case EFormat::TownKapishcheRing: case EFormat::TownLowlandsBoiling: case EFormat::TownGovernorate: return 48;
+            case EFormat::TownKapishcheCamps: case EFormat::TownBaronyCove: return 24;
+            case EFormat::TownBaronyCastle: return 32;
+            case EFormat::TownSteppeRing: return 112;
+            case EFormat::CityCapital: return 104;
+            case EFormat::CityCapitalVertical: return 96;
+            case EFormat::CityShrineRing: return 48;
+            case EFormat::TownDunes: return 40;
+            case EFormat::TownMushroom: return 48;
+            case EFormat::CityGrid: return 160;
+            case EFormat::CityCrossingDyuker: return 96;
+            case EFormat::CityGovernorateFactory: return 112;
+            case EFormat::CityRadial: case EFormat::CityOkoCathedral: return 80;
+            case EFormat::CityConcentric: case EFormat::CityIslands: case EFormat::CityTerraces: return 96;
+            case EFormat::CityCanal: case EFormat::CityHarbor: return 64;
+            case EFormat::CityTwoShores: return 58;
+            case EFormat::CityGlacier: return 56;
             default: return 48;
         }
     }
@@ -555,15 +568,15 @@ namespace MedievalVillage::Layout
             EmitItem(ERole::Plaza, {0.0f, 0.0f, 4.0f}, {7.2f, 7.2f, 0.12f});
         }
 
-        const int RingCountTotal = S.HouseCount <= 12 ? 1 : ((S.HouseCount + 11) / 12);
+        const int RingCountTotal = S.HouseCount <= 16 ? 1 : ((S.HouseCount + 15) / 16);
         for (int Index = 0; Index < S.HouseCount; ++Index)
         {
-            const int Ring = Index / 12;
-            const int RingIndex = Index % 12;
-            const int RingCount = S.HouseCount - Ring * 12 < 12 ? S.HouseCount - Ring * 12 : 12;
+            const int Ring = Index / 16;
+            const int RingIndex = Index % 16;
+            const int RingCount = S.HouseCount - Ring * 16 < 16 ? S.HouseCount - Ring * 16 : 16;
             // Wide blocks need deep rings: the inner circle alone has to
-            // host twelve 2240 uu fronts with a solver gap between them.
-            const float RingRadius = S.Radius * (RingCountTotal == 1 ? 1.03f : (RingCountTotal == 2 ? (Ring == 0 ? 1.03f : 1.65f) : (Ring == 0 ? 1.03f : (Ring == 1 ? 1.65f : 2.10f + 0.40f * static_cast<float>(Ring - 2)))));
+            // host sixteen 2240 uu fronts with a solver gap between them.
+            const float RingRadius = S.Radius * (RingCountTotal == 1 ? 1.03f : (RingCountTotal == 2 ? (Ring == 0 ? 1.03f : 1.58f) : (Ring == 0 ? 1.03f : (Ring == 1 ? 1.58f : 2.10f + 0.40f * static_cast<float>(Ring - 2)))));
             const float Angle = (Ring % 2 ? 70.0f : 25.0f) + 360.0f * static_cast<float>(RingIndex) / static_cast<float>(RingCount);
             const float Radians = Angle * Pi / 180.0f;
             const float Jitter = (Unit(S.Seed, 1000 + Index) - 0.5f) * S.Radius * 0.025f * S.LayoutJitter;

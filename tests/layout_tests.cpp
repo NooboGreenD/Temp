@@ -128,45 +128,45 @@ namespace
     };
 
     const FFormatCase Formats[] = {
-        {L::EFormat::VillageRing, "VillageRing", 16, 0, 1},
-        {L::EFormat::VillageStation, "VillageStation", 16, 0, 1},
-        {L::EFormat::VillageClearing, "VillageClearing", 20, 0, 1},
-        {L::EFormat::VillageRiver, "VillageRiver", 20, 0, 1},
-        {L::EFormat::VillageMarsh, "VillageMarsh", 24, 0, 1},
-        {L::EFormat::VillageHill, "VillageHill", 12, 0, 1},
-        {L::EFormat::TownGrid, "TownGrid", 48, 2, 2},
-        {L::EFormat::TownFort, "TownFort", 48, 2, 2},
-        {L::EFormat::TownMarket, "TownMarket", 48, 2, 2},
-        {L::EFormat::TownIndustrial, "TownIndustrial", 56, 2, 2},
-        {L::EFormat::CityGrid, "CityGrid", 96, 4, 3},
-        {L::EFormat::CityRadial, "CityRadial", 48, 8, 3},
-        {L::EFormat::CityConcentric, "CityConcentric", 48, 3, 3},
-        {L::EFormat::CityCanal, "CityCanal", 48, 4, 3},
-        {L::EFormat::CityIslands, "CityIslands", 48, 4, 3},
-        {L::EFormat::CityTerraces, "CityTerraces", 48, 3, 3},
-        {L::EFormat::CityTwoShores, "CityTwoShores", 48, 2, 3},
-        {L::EFormat::CityGlacier, "CityGlacier", 48, 3, 3},
-        {L::EFormat::CityCapital, "CityCapital", 72, 8, 3},
-        {L::EFormat::CityHarbor, "CityHarbor", 48, 3, 3},
-        {L::EFormat::CityShrineRing, "CityShrineRing", 32, 4, 3},
-        {L::EFormat::TownDunes, "TownDunes", 20, 0, 2},
-        {L::EFormat::TownMushroom, "TownMushroom", 20, 0, 2},
-        {L::EFormat::TownKapishcheRing, "TownKapishcheRing", 24, 0, 2},
+        {L::EFormat::VillageRing, "VillageRing", 32, 0, 1},
+        {L::EFormat::VillageStation, "VillageStation", 24, 0, 1},
+        {L::EFormat::VillageClearing, "VillageClearing", 22, 0, 1},
+        {L::EFormat::VillageRiver, "VillageRiver", 28, 0, 1},
+        {L::EFormat::VillageMarsh, "VillageMarsh", 32, 0, 1},
+        {L::EFormat::VillageHill, "VillageHill", 20, 0, 1},
+        {L::EFormat::TownGrid, "TownGrid", 112, 2, 2},
+        {L::EFormat::TownFort, "TownFort", 80, 2, 2},
+        {L::EFormat::TownMarket, "TownMarket", 80, 2, 2},
+        {L::EFormat::TownIndustrial, "TownIndustrial", 80, 2, 2},
+        {L::EFormat::CityGrid, "CityGrid", 160, 4, 3},
+        {L::EFormat::CityRadial, "CityRadial", 80, 8, 3},
+        {L::EFormat::CityConcentric, "CityConcentric", 96, 3, 3},
+        {L::EFormat::CityCanal, "CityCanal", 64, 4, 3},
+        {L::EFormat::CityIslands, "CityIslands", 96, 4, 3},
+        {L::EFormat::CityTerraces, "CityTerraces", 96, 3, 3},
+        {L::EFormat::CityTwoShores, "CityTwoShores", 58, 2, 3},
+        {L::EFormat::CityGlacier, "CityGlacier", 56, 3, 3},
+        {L::EFormat::CityCapital, "CityCapital", 104, 8, 3},
+        {L::EFormat::CityHarbor, "CityHarbor", 64, 3, 3},
+        {L::EFormat::CityShrineRing, "CityShrineRing", 48, 4, 3},
+        {L::EFormat::TownDunes, "TownDunes", 40, 0, 2},
+        {L::EFormat::TownMushroom, "TownMushroom", 48, 0, 2},
+        {L::EFormat::TownKapishcheRing, "TownKapishcheRing", 48, 0, 2},
         {L::EFormat::TownKapishcheCamps, "TownKapishcheCamps", 24, 3, 2},
-        {L::EFormat::TownDunesCaravan, "TownDunesCaravan", 32, 0, 2},
-        {L::EFormat::TownLowlandsBoiling, "TownLowlandsBoiling", 24, 0, 2},
-        {L::EFormat::TownBaronyCastle, "TownBaronyCastle", 24, 2, 2},
+        {L::EFormat::TownDunesCaravan, "TownDunesCaravan", 48, 0, 2},
+        {L::EFormat::TownLowlandsBoiling, "TownLowlandsBoiling", 48, 0, 2},
+        {L::EFormat::TownBaronyCastle, "TownBaronyCastle", 32, 2, 2},
         {L::EFormat::TownBaronyCove, "TownBaronyCove", 24, 0, 2},
-        {L::EFormat::TownSteppeRing, "TownSteppeRing", 96, 8, 2},
-        {L::EFormat::VillageSteppeFort, "VillageSteppeFort", 24, 0, 1},
-        {L::EFormat::VillageMarshPump, "VillageMarshPump", 24, 0, 1},
-        {L::EFormat::CityOkoCathedral, "CityOkoCathedral", 48, 4, 3},
+        {L::EFormat::TownSteppeRing, "TownSteppeRing", 112, 8, 2},
+        {L::EFormat::VillageSteppeFort, "VillageSteppeFort", 32, 0, 1},
+        {L::EFormat::VillageMarshPump, "VillageMarshPump", 32, 0, 1},
+        {L::EFormat::CityOkoCathedral, "CityOkoCathedral", 80, 4, 3},
         {L::EFormat::CityCrossingDyuker, "CityCrossingDyuker", 96, 2, 3},
-        {L::EFormat::TownCrossingFerry, "TownCrossingFerry", 32, 5, 2},
-        {L::EFormat::CityCapitalVertical, "CityCapitalVertical", 72, 4, 3},
-        {L::EFormat::TownGovernorate, "TownGovernorate", 24, 2, 2},
-        {L::EFormat::CityGovernorateFactory, "CityGovernorateFactory", 96, 4, 3},
-        {L::EFormat::VillageSteppeMill, "VillageSteppeMill", 12, 0, 1},
+        {L::EFormat::TownCrossingFerry, "TownCrossingFerry", 56, 5, 2},
+        {L::EFormat::CityCapitalVertical, "CityCapitalVertical", 96, 4, 3},
+        {L::EFormat::TownGovernorate, "TownGovernorate", 48, 2, 2},
+        {L::EFormat::CityGovernorateFactory, "CityGovernorateFactory", 112, 4, 3},
+        {L::EFormat::VillageSteppeMill, "VillageSteppeMill", 20, 0, 1},
         {L::EFormat::CityWaltConcentric, "CityWaltConcentric", 1200, 3, 3},
         {L::EFormat::CityPristanFan, "CityPristanFan", 1020, 3, 3}
     };
@@ -201,25 +201,25 @@ namespace
     {
         const L::FSettings S;
         const std::vector<L::FItem> Items = Build(S);
-        Expect(Houses(Items) == 16, "default ring has sixteen houses");
+        Expect(Houses(Items) == 32, "default ring has thirty-two houses");
         Expect(Count(Items, L::ERole::Ground) == 1, "default ground");
         Expect(Count(Items, L::ERole::Road) == 2, "default cross roads");
         Expect(Count(Items, L::ERole::Plaza) == 1, "default plaza");
-        Expect(Count(Items, L::ERole::Roof) == 32, "default two roof parts per house");
-        Expect(Count(Items, L::ERole::Door) == 17, "default house and tower doors");
-        Expect(Count(Items, L::ERole::Window) == 97, "default front, side, back, gable and tower windows");
+        Expect(Count(Items, L::ERole::Roof) == 64, "default two roof parts per house");
+        Expect(Count(Items, L::ERole::Door) == 33, "default house and tower doors");
+        Expect(Count(Items, L::ERole::Window) == 193, "default front, side, back, gable and tower windows");
         Expect(Count(Items, L::ERole::WellBase) == 1, "default well base");
         Expect(Count(Items, L::ERole::TowerWall) == 1, "default tower wall");
         Expect(Count(Items, L::ERole::Trunk) == 12, "default twelve trees");
         Expect(Count(Items, L::ERole::Canopy) == 24, "default two canopy instances per tree");
-        Expect(Count(Items, L::ERole::Crate) == 16 && Count(Items, L::ERole::Barrel) == 16, "default props");
+        Expect(Count(Items, L::ERole::Crate) == 32 && Count(Items, L::ERole::Barrel) == 32, "default props");
         Expect(Count(Items, L::ERole::Vein) == 1, "default vein marker");
         for (const L::FItem& Item : Items)
         {
             if (Item.Role == L::ERole::Wall)
             {
                 const float Radius = std::sqrt(Item.Location.X * Item.Location.X + Item.Location.Y * Item.Location.Y);
-                Expect((Radius > 7900.0f && Radius < 8800.0f) || (Radius > 12900.0f && Radius < 13800.0f), "houses are on the ring");
+                Expect((Radius > 7900.0f && Radius < 8800.0f) || (Radius > 12400.0f && Radius < 13200.0f), "houses are on the ring");
             }
         }
     }
@@ -255,15 +255,15 @@ namespace
         L::FSettings S;
         S.bGround = S.bRoads = S.bTower = S.bWell = S.bTrees = S.bFences = S.bProps = S.bDetails = S.bVeins = false;
         const std::vector<L::FItem> Minimal = Build(S);
-        Expect(Houses(Minimal) == 16, "features off retain houses");
-        Expect(Count(Minimal, L::ERole::Roof) == 32, "features off retain house roofs");
+        Expect(Houses(Minimal) == 32, "features off retain houses");
+        Expect(Count(Minimal, L::ERole::Roof) == 64, "features off retain house roofs");
         Expect(Count(Minimal, L::ERole::Ground) == 0 && Count(Minimal, L::ERole::Road) == 0 && Count(Minimal, L::ERole::TowerWall) == 0 && Count(Minimal, L::ERole::WellBase) == 0 && Count(Minimal, L::ERole::Trunk) == 0 && Count(Minimal, L::ERole::Fence) == 0 && Count(Minimal, L::ERole::FenceRail) == 0 && Count(Minimal, L::ERole::Crate) == 0 && Count(Minimal, L::ERole::Vein) == 0, "feature switches suppress respective roles");
         Expect(Count(Minimal, L::ERole::Door) == 0 && Count(Minimal, L::ERole::Window) == 0, "details suppress door and windows");
 
         S = {};
         S.bHouseWhole = S.bTowerWhole = S.bWellWhole = S.bTreeWhole = S.bFenceWhole = true;
         const std::vector<L::FItem> Whole = Build(S);
-        Expect(Count(Whole, L::ERole::House) == 16 && Count(Whole, L::ERole::Wall) == 0 && Count(Whole, L::ERole::Roof) == 0, "whole house replaces component parts");
+        Expect(Count(Whole, L::ERole::House) == 32 && Count(Whole, L::ERole::Wall) == 0 && Count(Whole, L::ERole::Roof) == 0, "whole house replaces component parts");
         Expect(Count(Whole, L::ERole::Tower) == 1 && Count(Whole, L::ERole::TowerWall) == 0 && Count(Whole, L::ERole::TowerRoof) == 0, "whole tower replaces component parts");
         Expect(Count(Whole, L::ERole::Well) == 1 && Count(Whole, L::ERole::WellBase) == 0, "whole well replaces component parts");
         Expect(Count(Whole, L::ERole::Tree) == 12 && Count(Whole, L::ERole::Trunk) == 0 && Count(Whole, L::ERole::Canopy) == 0, "whole tree replaces component parts");
@@ -627,7 +627,7 @@ namespace
         S.Streets.push_back({{{-3000.0f, 0.0f, 0.0f}, {3000.0f, 0.0f, 0.0f}}, false});
         S.bUseStreamSpline = true; S.bReplaceProceduralWater = true; S.Stream = {{{0.0f, -3000.0f, 0.0f}, {0.0f, 3000.0f, 0.0f}}, false};
         const auto Items = Build(S);
-        Expect(Houses(Items) == 16 && Count(Items, L::ERole::Road) == 1 && Count(Items, L::ERole::Water) == 1 && Count(Items, L::ERole::CanalBank) == 2 && Count(Items, L::ERole::Bridge) == 1, "spline replacement produces roads, stream, banks and a bridge");
+        Expect(Houses(Items) == 32 && Count(Items, L::ERole::Road) == 1 && Count(Items, L::ERole::Water) == 1 && Count(Items, L::ERole::CanalBank) == 2 && Count(Items, L::ERole::Bridge) == 1, "spline replacement produces roads, stream, banks and a bridge");
         bool bSpline = true, bHousesClear = true, bTreesClear = true;
         for (const L::FItem& Item : Items)
         {
@@ -1153,11 +1153,11 @@ namespace
         S = {}; S.bCourtyards = false; const std::vector<L::FItem> NoYards = Build(S);
         Expect(YardCount(NoYards) == 0 && PublicCount(NoYards) > 0 && InteriorClutter(NoYards) > 0, "courtyard switch is independent of public and interior details");
         S = {}; S.bStreetFurniture = false; const std::vector<L::FItem> NoPublic = Build(S);
-        Expect(PublicCount(NoPublic) == 0 && YardCount(NoPublic) > 0 && Count(NoPublic,L::ERole::Paving) == 16, "public switch is independent of house street details and yards");
+        Expect(PublicCount(NoPublic) == 0 && YardCount(NoPublic) > 0 && Count(NoPublic,L::ERole::Paving) == 32, "public switch is independent of house street details and yards");
         S = {}; S.bInteriorClutter = false; const std::vector<L::FItem> NoClutter = Build(S);
-        Expect(InteriorClutter(NoClutter) == 0 && RoofDetails(NoClutter) > 0 && Count(NoClutter,L::ERole::Table) == 16, "interior clutter switch preserves baseline furniture");
+        Expect(InteriorClutter(NoClutter) == 0 && RoofDetails(NoClutter) > 0 && Count(NoClutter,L::ERole::Table) == 32, "interior clutter switch preserves baseline furniture");
         S = {}; S.bRoofDetails = false; const std::vector<L::FItem> NoRoof = Build(S);
-        Expect(RoofDetails(NoRoof) == 0 && Count(NoRoof,L::ERole::WallTorch) > 0 && Count(NoRoof,L::ERole::Roof) == 32, "roof switch preserves baseline roofs and facade torches");
+        Expect(RoofDetails(NoRoof) == 0 && Count(NoRoof,L::ERole::WallTorch) > 0 && Count(NoRoof,L::ERole::Roof) == 64, "roof switch preserves baseline roofs and facade torches");
         S = {}; S.bFences = false; const std::vector<L::FItem> NoFences = Build(S);
         Expect(Count(NoFences,L::ERole::YardFence) == 0 && YardCount(NoFences) > 0, "fence switch suppresses yard fences without suppressing yards");
         S = {}; S.bFenceWhole = true; S.SettlementDensity = 2.0f; const std::vector<L::FItem> CustomFences = Build(S);
