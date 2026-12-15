@@ -298,7 +298,8 @@ namespace MedievalVillage::Layout
             case EFormat::CityGrid: return 160;
             case EFormat::CityCrossingDyuker: return 96;
             case EFormat::CityGovernorateFactory: return 112;
-            case EFormat::CityRadial: case EFormat::CityOkoCathedral: return 80;
+            case EFormat::CityRadial: return 88;
+            case EFormat::CityOkoCathedral: return 80;
             case EFormat::CityConcentric: return 144;
             case EFormat::CityIslands: case EFormat::CityTerraces: return 96;
             case EFormat::CityCanal: case EFormat::CityHarbor: return 64;
@@ -1212,7 +1213,35 @@ namespace MedievalVillage::Layout
             case EFormat::CityShrineRing:
                 return RingPlot(S, Index, Count, Count > 40 ? 2 : 1, 0.76f, 0.92f);
             case EFormat::CityRadial:
-                return RadialPlot(S, Index, Count, S.DistrictCount > 0 ? S.DistrictCount : 8);
+            {
+                // Zipper rows down the eight avenues, split piecewise so
+                // no plot lands in a ring-street band: two rows out to
+                // the first street, five between the streets, three from
+                // the outer street to the wall. The lateral offset floors
+                // at 0.065 R so inner rows clear the avenue itself and
+                // the road-push pass never nudges them into a neighbour.
+                static const float BandLo[] = {0.260f, 0.518f, 0.845f};
+                static const float BandHi[] = {0.357f, 0.695f, 0.955f};
+                static const float BandW[] = {0.097f, 0.177f, 0.110f};
+                const float TotalW = 0.384f;
+                const int Spokes = S.DistrictCount > 0 ? ClampInt(S.DistrictCount, 1, 8) : 8;
+                const int Slots = (Count + Spokes - 1) / Spokes;
+                const int Spoke = Index % Spokes;
+                const int Slot = Index / Spokes;
+                int Alloc[3];
+                int Assigned = 0;
+                for (int B = 0; B < 3; ++B) { Alloc[B] = static_cast<int>(Slots * BandW[B] / TotalW + 0.5f); Assigned += Alloc[B]; }
+                for (int B = 0; Assigned < Slots; B = (B + 1) % 3) { ++Alloc[B]; ++Assigned; }
+                for (int B = 0; Assigned > Slots; B = (B + 1) % 3) if (Alloc[B] > 0) { --Alloc[B]; --Assigned; }
+                int Band = 0, InBand = Slot;
+                while (Band < 2 && InBand >= Alloc[Band]) { InBand -= Alloc[Band]; ++Band; }
+                const float T = Alloc[Band] > 1 ? static_cast<float>(InBand) / static_cast<float>(Alloc[Band] - 1) : 0.5f;
+                const float Radius = S.Radius * (BandLo[Band] + (BandHi[Band] - BandLo[Band]) * T);
+                const float Angle = 360.0f * static_cast<float>(Spoke) / static_cast<float>(Spokes);
+                const float Side = Slot % 2 ? 1.0f : -1.0f;
+                const FVector3 Center = Add(Polar(Radius, Angle), Polar(std::max(Radius * 0.17f, 0.065f * S.Radius), Angle + 90.0f * Side));
+                return {Center, Angle - 90.0f * Side, FitScale(S.HouseScale, BandW[Band] * S.Radius / static_cast<float>(std::max(Alloc[Band], 1)), S.bRealisticHouseScale), Spoke};
+            }
             case EFormat::CityCapital:
             {
                 if (Index % 4 == 0) return RingPlot(S, Index / 4, (Count + 3) / 4, 2, 0.78f, 0.92f, 22.5f);
