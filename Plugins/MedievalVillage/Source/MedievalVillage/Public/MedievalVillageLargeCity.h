@@ -187,6 +187,24 @@ namespace MedievalVillage::Layout
             }
             const float Radius = std::sqrt((Plot.Center.X - C.X) * (Plot.Center.X - C.X) + (Plot.Center.Y - C.Y) * (Plot.Center.Y - C.Y));
             float Shifted = Degrees(std::atan2(Plot.Center.Y - C.Y, Plot.Center.X - C.X));
+            // Sector edges carry the canal clearance; the fan spokes run along
+            // the sector MIDs, so a slot that lands on the midpoint has to be
+            // walked off the street too (road half + house half + margin).
+            // The spokes only start at 0.17 R: inner rows keep their slot.
+            if (Radius >= 0.16f * S.Radius)
+            {
+                static const float MidLines[] = {-90.0f, -56.25f, -18.75f, 18.75f, 56.25f, 90.0f};
+                const float RoadClearance = ClampFloat(Degrees(std::atan2(135.0f + 1100.0f + 150.0f, Radius)), 0.15f, 9.0f);
+                for (const float Boundary : MidLines)
+                {
+                    if (std::abs(Shifted - Boundary) < RoadClearance)
+                    {
+                        const float Side = Angle < Boundary ? -1.0f : 1.0f;
+                        Shifted = Boundary + Side * RoadClearance;
+                        Plot.Center = HarborPoint(S.Radius, Radius / S.Radius, Shifted);
+                    }
+                }
+            }
             for (int BoundaryIndex = 1; BoundaryIndex < 6; ++BoundaryIndex)
             {
                 const float Boundary = HarborEdges[BoundaryIndex];

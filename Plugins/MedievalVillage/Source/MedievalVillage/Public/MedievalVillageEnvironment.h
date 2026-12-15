@@ -577,11 +577,15 @@ namespace MedievalVillage::Layout
             }
             return Score;
         };
-        const auto SeparationBlocked = [&](const FItem& House, const FVector3& P)
+        const auto SeparationBlocked = [&](const FItem& House, const FVector3& P, bool bEscape = false)
         {
             const float Footprint = std::max(HouseFront(House), HouseSide(House));
-            const float Full = Footprint * 0.5f + S.HousePathClearance;
-            const float Physical = Footprint * 0.5f + std::min(25.0f, S.HousePathClearance);
+            // A road-escape move only has to keep the footprint clear of the
+            // street and obstacle edges: the standing placement keeps the full
+            // path clearance, but a house already crossing a road must be able
+            // to step into the residual gap of its own cell.
+            const float Full = bEscape ? Footprint * 0.5f + std::min(25.0f, S.HousePathClearance) : Footprint * 0.5f + S.HousePathClearance;
+            const float Physical = bEscape ? Footprint * 0.5f + 10.0f : Footprint * 0.5f + std::min(25.0f, S.HousePathClearance);
             if (PathBlocked(S, P, Full) || (S.bHistoricalLayout && HistoricalBlocked(S, HistoricalItems, P, Full))) return true;
             if (bDistricts && !Blocked(House.HouseAnchor, Full) && Blocked(P, Full)) return true;
             if (RoadsBlocked(Roads, P, Physical) || LayoutBlocked(Obstacles, P, Physical)) return true;
@@ -816,7 +820,7 @@ namespace MedievalVillage::Layout
                 AddDirection({-Away.Y, Away.X, 0.0f});
                 AddDirection({Away.X - Away.Y, Away.Y + Away.X, 0.0f});
                 for (int Angle = 0; Angle < 180; Angle += 45) AddDirection(Polar(1.0f, static_cast<float>(Angle)));
-                const float Distances[] = {1.0f, 100.0f, 200.0f, 350.0f, 500.0f, 700.0f, 900.0f, 1200.0f};
+                const float Distances[] = {1.0f, 50.0f, 75.0f, 100.0f, 150.0f, 200.0f, 350.0f, 500.0f, 700.0f, 900.0f, 1200.0f, 1600.0f, 2100.0f, 2700.0f, 3400.0f};
                 FVector3 Best = House.HouseAnchor;
                 float BestCost = std::numeric_limits<float>::max();
                 for (const FVector3& Direction : Directions)
@@ -826,7 +830,7 @@ namespace MedievalVillage::Layout
                         const float Distance = Penetration + Extra;
                         if (Distance > MaxMove) break;
                         const FVector3 Candidate = Add(House.HouseAnchor, {Direction.X * Distance, Direction.Y * Distance, 0.0f});
-                        if (Distance2D(Candidate, Bases[P].HouseAnchor) > MaxMove || !DistrictMatches(House, Candidate) || SeparationBlocked(House, Candidate)) continue;
+                        if (Distance2D(Candidate, Bases[P].HouseAnchor) > MaxMove || !DistrictMatches(House, Candidate) || SeparationBlocked(House, Candidate, true)) continue;
                         FItem Test = House;
                         Test.HouseAnchor = Candidate;
                         if (RoadPenetration(Test, nullptr) > 0.0f) continue;
