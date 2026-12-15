@@ -154,7 +154,7 @@ def main():
     check("#include \"MedievalVillageLargeCity.h\"" in kernel and "BuildLargeCity(S, Emit)" in kernel and "BuildLargeCity(const FSettings& S" in large_city, "large city generator is included")
     for name in ("CityWaltConcentric", "CityPristanFan"):
         check(f"{name} = " in kernel and f"{name} = " in types, f"large city format missing: {name}")
-    for token in ("LargeCityRadius = 75000", "LargeCityHouseLimit = 2400", "LargeCityThreshold = 25000", "HarborCanalWidth", "LargeSlot", "LargeCityZone", "HarborGridCount", "WaltAspect"):
+    for token in ("LargeCityRadius = 337500", "LargeCityHouseLimit = 2400", "LargeCityThreshold = 112500", "HarborCanalWidth", "LargeSlot", "LargeCityZone", "HarborGridCount", "WaltAspect"):
         check(token in kernel or token in large_city, f"large city scale contract missing: {token}")
     for name in ("TownKapishcheRing", "TownKapishcheCamps", "TownDunesCaravan", "TownLowlandsBoiling", "TownBaronyCastle", "TownBaronyCove", "TownSteppeRing", "VillageSteppeFort", "VillageMarshPump", "CityOkoCathedral", "CityCrossingDyuker", "TownCrossingFerry", "CityCapitalVertical", "TownGovernorate", "CityGovernorateFactory", "VillageSteppeMill"):
         check(f"EFormat::{name}" in canonical or name == "VillageSteppeMill" and "EFormat::VillageSteppeMill" in canonical, f"canonical format missing: {name}")

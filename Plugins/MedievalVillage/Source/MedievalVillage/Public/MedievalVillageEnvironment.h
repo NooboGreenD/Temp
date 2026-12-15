@@ -440,12 +440,20 @@ namespace MedievalVillage::Layout
             const FItem Primary = Items[Primaries[P]];
             const FVector3 Original = Primary.HouseAnchor;
             const float Footprint = std::max(HouseFront(Primary), HouseSide(Primary));
-            const float Clearance = Footprint * 0.5f + S.HousePathClearance;
+            // The inscribed half keeps a wide block from reading the street
+            // edge as an obstacle: only the narrow axis has to clear the path.
+            const float Clearance = std::min(HouseFront(Primary), HouseSide(Primary)) * 0.5f + S.HousePathClearance;
             const bool bBlocked = Blocked(Original, Clearance);
+            // Grid settlements already sit on their street lattice; re-snapping
+            // a 2240 uu block to a frontage only twists it into its neighbours.
+            // Ring and radial settlements lay their plots out around the
+            // centre; re-snapping those to an avenue only drags a block off
+            // its circle and into its neighbour.
+            const bool bGridPlots = S.Format == EFormat::TownGrid || S.Format == EFormat::TownFort || S.Format == EFormat::TownMarket || S.Format == EFormat::TownIndustrial || S.Format == EFormat::TownGovernorate || S.Format == EFormat::CityGovernorateFactory || S.Format == EFormat::CityCrossingDyuker || S.Format == EFormat::TownLowlandsBoiling || S.Format == EFormat::TownSteppeRing || S.Format == EFormat::CityCapital || S.Format == EFormat::CityCapitalVertical || S.Format == EFormat::CityRadial || S.Format == EFormat::CityConcentric || S.Format == EFormat::TownBaronyCastle || S.Format == EFormat::TownKapishcheCamps || S.Format == EFormat::CityOkoCathedral || S.Format == EFormat::CityWaltConcentric || S.Format == EFormat::CityPristanFan || IsLargeCity(S);
             const FRoadMatch Road = ClosestRoad(S, Roads, Original, Primary.HouseIndex);
             const FClosest Stream = HasStream(S) ? ClosestPath(Original, S.Stream) : FClosest{};
             const float Reach = bDistricts ? std::max(900.0f, std::min(S.Radius * 0.20f, 10000.0f)) : S.StreetWidth * 0.5f + 1200.0f;
-            const bool bUseRoad = S.bAlignHousesToStreets && (bDistricts || S.bHistoricalLayout || HasStreets(S)) && Road.Closest.Segment >= 0 && Road.Closest.Distance <= Reach;
+            const bool bUseRoad = !bGridPlots && S.bAlignHousesToStreets && (bDistricts || S.bHistoricalLayout || HasStreets(S)) && Road.Closest.Segment >= 0 && Road.Closest.Distance <= Reach;
             FVector3 Best = Original;
             float BestScore = std::numeric_limits<float>::max();
             float BestYaw = Primary.Yaw;
@@ -482,7 +490,7 @@ namespace MedievalVillage::Layout
                     Best = Original; BestYaw = RoadFacing;
                 }
             }
-            if (BestScore == std::numeric_limits<float>::max() && bBlocked)
+            if (BestScore == std::numeric_limits<float>::max() && bBlocked && !bGridPlots)
             {
                 const FClosest Closest = Stream.Distance < Road.Closest.Distance ? Stream : Road.Closest;
                 {

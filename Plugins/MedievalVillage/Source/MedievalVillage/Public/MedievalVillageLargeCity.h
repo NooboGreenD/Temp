@@ -3,8 +3,8 @@
 // Included by MedievalVillageLayout.h after the shared types and house builder.
 namespace MedievalVillage::Layout
 {
-    inline constexpr float WaltRows[] = {0.22f, 0.28f, 0.39f, 0.45f, 0.52f, 0.59f, 0.71f, 0.77f, 0.83f, 0.89f, 0.93f, 0.96f};
-    inline constexpr float HarborRows[] = {0.20f, 0.29f, 0.39f, 0.49f, 0.59f, 0.69f, 0.79f, 0.89f};
+    inline constexpr float WaltRows[] = {0.22f, 0.28f, 0.39f, 0.45f, 0.52f, 0.59f, 0.71f, 0.78f, 0.845f, 0.90f, 0.945f, 0.975f};
+    inline constexpr float HarborRows[] = {0.11f, 0.23f, 0.35f, 0.47f, 0.59f, 0.71f, 0.83f, 0.95f};
     inline constexpr float HarborEdges[] = {-105.0f, -75.0f, -37.5f, 0.0f, 37.5f, 75.0f, 105.0f};
     inline constexpr int WaltRowCount = 12;
     inline constexpr int HarborRowCount = 8;
@@ -42,7 +42,7 @@ namespace MedievalVillage::Layout
     {
         const float Distance = Radius * RowRadius;
         const float Gap = Degrees(std::atan2(HarborCanalWidth(Radius) * 0.5f + StreetWidth * 0.5f + 100.0f, Distance));
-        return ClampFloat(Gap, 2.0f, SectorSpan * 0.32f);
+        return ClampFloat(Gap, 1.2f, SectorSpan * 0.32f);
     }
 
     inline int HarborGridCount(int Houses)
@@ -122,7 +122,7 @@ namespace MedievalVillage::Layout
             const int Spoke = Slot.Slot % 8;
             const int Position = Slot.Slot / 8;
             const int PerSpoke = (Slot.Count + 7 - Spoke) / 8;
-            const float Margin = 3.0f;
+            const float Margin = 1.5f;
             const float Step = (45.0f - 2.0f * Margin) / static_cast<float>(PerSpoke);
             const float Angle = static_cast<float>(Spoke) * 45.0f + Margin + (static_cast<float>(Position) + (Row % 2 ? 0.65f : 0.50f)) * Step;
             const float Radius = R * WaltRows[Row];
@@ -167,8 +167,8 @@ namespace MedievalVillage::Layout
         if (!IsWaltLarge(S.Format) && Index < HarborGridCount(S.HouseCount)) return Plot;
         const FVector3 C = IsWaltLarge(S.Format) ? FVector3{} : HarborCenter(S.Radius);
         const float Angle = Degrees(std::atan2(Plot.Center.Y - C.Y, Plot.Center.X - C.X));
-        const float Tangent = (Unit(S.Seed, 11000 + Index) - 0.5f) * 2.0f * (S.Radius * 0.0016f < 110.0f ? S.Radius * 0.0016f : 110.0f) * S.LayoutJitter;
-        const float Radial = (Unit(S.Seed, 13000 + Index) - 0.5f) * 2.0f * (S.Radius * 0.0009f < 65.0f ? S.Radius * 0.0009f : 65.0f) * S.LayoutJitter;
+        const float Tangent = (Unit(S.Seed, 11000 + Index) - 0.5f) * 2.0f * (S.Radius * 0.0008f < 250.0f ? S.Radius * 0.0008f : 250.0f) * S.LayoutJitter;
+        const float Radial = (Unit(S.Seed, 13000 + Index) - 0.5f) * 2.0f * (S.Radius * 0.0005f < 160.0f ? S.Radius * 0.0005f : 160.0f) * S.LayoutJitter;
         Plot.Center = Add(Plot.Center, Polar(Tangent, Angle + 90.0f));
         Plot.Center = Add(Plot.Center, Polar(Radial, Angle));
         if (!IsWaltLarge(S.Format))
