@@ -367,7 +367,13 @@ namespace MedievalVillage::Layout
             if (S.bCityLandmarks) Whole(ERole::Mill, {0.0f, 0.0f, 0.0f}, {400.0f, 400.0f, 6000.0f}, S.bMillWhole);
             if (S.bRoads)
             {
-                for (int Index = 0; Index < SteppeRings(S.HouseCount); ++Index) Ring(ERole::Road, R * (SteppeRings(S.HouseCount) == 1 ? 0.60f : 0.35f + 0.50f * static_cast<float>(Index) / static_cast<float>(SteppeRings(S.HouseCount) - 1)), 32, W * 0.75f, 10.0f, 3.0f);
+                // The arcs sit at the midpoints between the house rings the
+                // plot lays down (0.30..0.97), so every band clears both
+                // neighbouring streets by half a band instead of straddling
+                // one at a different pitch.
+                const int SteppeRingCount = SteppeRings(S.HouseCount);
+                if (SteppeRingCount <= 1) Ring(ERole::Road, R * 0.60f, 32, W * 0.75f, 10.0f, 3.0f);
+                else for (int Index = 0; Index < SteppeRingCount - 1; ++Index) Ring(ERole::Road, R * (0.30f + 0.67f * (static_cast<float>(Index) + 0.5f) / static_cast<float>(SteppeRingCount - 1)), 32, W * 0.75f, 10.0f, 3.0f);
                 for (int Index = 0; Index < Sectors; ++Index) Segment(ERole::Road, {0.0f, 0.0f, 3.0f}, Polar(R * 0.92f, 360.0f * static_cast<float>(Index) / static_cast<float>(Sectors), 3.0f), W * 0.75f, 10.0f);
             }
             if (S.bCityWalls)
@@ -433,7 +439,7 @@ namespace MedievalVillage::Layout
                 if (S.bWater) { Item(ERole::Island, Add(P, {0.0f, 0.0f, 18.0f}), {R * 0.32f / 100.0f, R * 0.32f / 100.0f, 0.36f}); Segment(ERole::Bridge, {0.0f, 0.0f, 35.0f}, Add(P, {0.0f, 0.0f, 35.0f}), W, 30.0f); }
                 Chapel(P, 90.0f * static_cast<float>(Index) + 180.0f);
             }
-            if (S.bRoads) Arc(ERole::Road, R * 0.92f, 180.0f, 360.0f, 24, W, 10.0f, 3.0f);
+            if (S.bRoads) Arc(ERole::Road, R * 0.87f, 180.0f, 360.0f, 24, W, 10.0f, 3.0f);
             if (S.bRail) { Arc(ERole::Rail, R * 1.02f, 185.0f, 355.0f, 24, 12.0f, 14.0f, 9.0f); Arc(ERole::Rail, R * 1.02f + 70.0f, 185.0f, 355.0f, 24, 12.0f, 14.0f, 9.0f); }
             Station({0.0f, -0.92f * R, 0.0f}); Platform({0.0f, -0.92f * R + 115.0f, 30.0f}, R * 0.50f);
             Roots({0.0f, 0.0f, 8.0f}, 8, R * 0.42f);

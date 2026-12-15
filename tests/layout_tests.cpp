@@ -870,7 +870,7 @@ namespace
         for (bool Industrial : {false, true}) for (int Count = 1; Count <= 160; ++Count)
         {
             const int Side = L::GridSide(Count, Industrial);
-            const float Step = std::max(1800.0f * 1.68f / static_cast<float>(Side - 1), 2280.0f);
+            const float Step = std::max(1800.0f * 1.68f / static_cast<float>(Side - 1), 2600.0f);
             std::set<std::pair<float, float>> Points;
             bool bValid = Side >= 3 && Side % 2 == 1;
             for (int Index = 0; Index < Count; ++Index)
