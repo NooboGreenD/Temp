@@ -762,6 +762,88 @@ namespace MedievalVillage::Layout
             }
             if (!bMoved) break;
         }
+
+        // Ring and radial plots keep their circles: a footprint that still crosses
+        // a street after frontage placement and separation is pushed straight off
+        // the road rather than re-snapped onto a frontage.
+        const auto RoadPenetration = [&](const FItem& House, FVector3* AwayFrom) -> float
+        {
+            float Worst = 0.0f;
+            const auto Dot2 = [](const FVector3& X, const FVector3& Y) { return X.X * Y.X + X.Y * Y.Y; };
+            for (const FRoadGeometry& Road : Roads)
+            {
+                const FClosest Closest = ClosestSegment(House.HouseAnchor, Road.A, Road.B);
+                const FVector3 ToRoad = Subtract(Closest.Point, House.HouseAnchor);
+                const float Length = std::hypot(ToRoad.X, ToRoad.Y);
+                if (Length < 0.001f)
+                {
+                    if (AwayFrom) *AwayFrom = FVector3{1.0f, 0.0f, 0.0f};
+                    return Road.Width * 0.5f + std::max(HouseFront(House), HouseSide(House)) * 0.5f + 1.0f;
+                }
+                const FVector3 Unit{ToRoad.X / Length, ToRoad.Y / Length, 0.0f};
+                const FVector3 U = Polar(1.0f, House.Yaw), V{-U.Y, U.X, 0.0f};
+                const float Half = HouseFront(House) * 0.5f * std::abs(Dot2(Unit, U)) + HouseSide(House) * 0.5f * std::abs(Dot2(Unit, V));
+                const float Penetration = Road.Width * 0.5f + Half - Closest.Distance;
+                if (Penetration > Worst)
+                {
+                    Worst = Penetration;
+                    if (AwayFrom) *AwayFrom = Unit;
+                }
+            }
+            return Worst;
+        };
+        for (int PushPass = 0; PushPass < 3; ++PushPass)
+        {
+            bool bPushed = false;
+            for (std::size_t P = 0; P < Anchors.size(); ++P)
+            {
+                const FItem House = Anchors[P];
+                FVector3 Away{0.0f, 0.0f, 0.0f};
+                const float Penetration = RoadPenetration(House, &Away);
+                if (Penetration <= 0.0f) continue;
+                const float OriginalScore = Conflict(House, P);
+                std::vector<FVector3> Directions;
+                const auto AddDirection = [&](const FVector3& D)
+                {
+                    const float Length = std::hypot(D.X, D.Y);
+                    if (Length < 0.001f) return;
+                    const FVector3 Unit{D.X / Length, D.Y / Length, 0.0f};
+                    for (const FVector3& Existing : Directions) if (std::abs(Existing.X * Unit.X + Existing.Y * Unit.Y) > 0.9995f) return;
+                    Directions.push_back(Unit);
+                    Directions.push_back({-Unit.X, -Unit.Y, 0.0f});
+                };
+                AddDirection(Away);
+                AddDirection({-Away.Y, Away.X, 0.0f});
+                AddDirection({Away.X - Away.Y, Away.Y + Away.X, 0.0f});
+                for (int Angle = 0; Angle < 180; Angle += 45) AddDirection(Polar(1.0f, static_cast<float>(Angle)));
+                const float Distances[] = {1.0f, 100.0f, 200.0f, 350.0f, 500.0f, 700.0f, 900.0f, 1200.0f};
+                FVector3 Best = House.HouseAnchor;
+                float BestCost = std::numeric_limits<float>::max();
+                for (const FVector3& Direction : Directions)
+                {
+                    for (float Extra : Distances)
+                    {
+                        const float Distance = Penetration + Extra;
+                        if (Distance > MaxMove) break;
+                        const FVector3 Candidate = Add(House.HouseAnchor, {Direction.X * Distance, Direction.Y * Distance, 0.0f});
+                        if (Distance2D(Candidate, Bases[P].HouseAnchor) > MaxMove || !DistrictMatches(House, Candidate) || SeparationBlocked(House, Candidate)) continue;
+                        FItem Test = House;
+                        Test.HouseAnchor = Candidate;
+                        if (RoadPenetration(Test, nullptr) > 0.0f) continue;
+                        if (Conflict(Test, P) > OriginalScore + 0.01f) continue;
+                        const float Cost = Distance2D(Candidate, Bases[P].HouseAnchor);
+                        if (Cost < BestCost) { Best = Candidate; BestCost = Cost; }
+                    }
+                    if (BestCost < std::numeric_limits<float>::max()) break;
+                }
+                if (BestCost < std::numeric_limits<float>::max())
+                {
+                    Place(P, Best);
+                    bPushed = true;
+                }
+            }
+            if (!bPushed) break;
+        }
     }
 
     inline void NormalizeHouseMeshes(const FSettings& S, std::vector<FItem>& Items)
