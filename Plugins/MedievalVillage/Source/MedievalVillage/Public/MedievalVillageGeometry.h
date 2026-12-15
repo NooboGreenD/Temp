@@ -392,10 +392,10 @@ namespace MedievalVillage::Geometry
     {
         const EMaterial Wall = Style == 2 || Style == 3 ? EMaterial::Stone : EMaterial::Plaster;
         std::vector<FOpening> Holes{{-34,-18,-10,22},{18,34,-10,22}};
-        // The door arch is 26% of the facade length:112-135 cm on the
-        // procedural depths, wide enough for the ~90 cm character capsule.
-        Holes.push_back({-13,13,-50,32});
-        const FArchOpening DoorArch{0,13,32,bGround ? 11.0f : 8.0f};
+        // The door arch tracks the capped 165 cm leaf on the wide facade:
+        // 215 cm of opening, wide enough for the ~90 cm character capsule.
+        Holes.push_back({-4.8f,4.8f,-50,21});
+        const FArchOpening DoorArch{0,4.8f,21,bGround ? 11.0f : 8.0f};
         WallPanel(B,44,50,-50,50,-50,50,Holes,Wall,Style == 2 ? &DoorArch : nullptr);
         B.Box(50,-50,-50,53,-16,-43,EMaterial::Stone); B.Box(50,16,-50,53,50,-43,EMaterial::Stone);
         B.Box(50,-50,43,53,50,50,Style == 3 ? EMaterial::Metal : EMaterial::Wood);
@@ -407,12 +407,12 @@ namespace MedievalVillage::Geometry
             B.Box(50,Y-11,-14,53,Y+11,-9,EMaterial::Stone);
             B.Box(50,Y-11,22,53,Y+11,26,EMaterial::Stone);
         }
-        if (bGround && Style != 2) B.Box(50,-20,32,53,20,37,EMaterial::Stone);
-        if (Style == 2) Arch(B,53,0,32,20.0f,bGround ? 15.0f : 12.0f,EMaterial::Stone,true);
-        if (Style == 3 && bGround) { B.Box(50,-21,32,53,-16,48,EMaterial::Brass); B.Box(50,16,32,53,21,48,EMaterial::Brass); Gear(B,53,0,42,8); }
+        if (bGround && Style != 2) B.Box(50,-20,21,53,20,26,EMaterial::Stone);
+        if (Style == 2) Arch(B,53,0,21,20.0f,bGround ? 15.0f : 12.0f,EMaterial::Stone,true);
+        if (Style == 3 && bGround) { B.Box(50,-21,21,53,-16,37,EMaterial::Brass); B.Box(50,16,21,53,21,37,EMaterial::Brass); Gear(B,53,0,31,8); }
         if (Style == 1)
         {
-            B.Box(50,-3,32,53,3,50,EMaterial::Wood);
+            B.Box(50,-3,21,53,3,50,EMaterial::Wood);
             B.Box(50,-50,-3,53,-18,2,EMaterial::Wood); B.Box(50,18,-3,53,50,2,EMaterial::Wood);
             for (int Side = -1; Side <= 1; Side += 2)
             {
