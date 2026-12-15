@@ -299,7 +299,8 @@ namespace MedievalVillage::Layout
             case EFormat::CityCrossingDyuker: return 96;
             case EFormat::CityGovernorateFactory: return 112;
             case EFormat::CityRadial: case EFormat::CityOkoCathedral: return 80;
-            case EFormat::CityConcentric: case EFormat::CityIslands: case EFormat::CityTerraces: return 96;
+            case EFormat::CityConcentric: return 144;
+            case EFormat::CityIslands: case EFormat::CityTerraces: return 96;
             case EFormat::CityCanal: case EFormat::CityHarbor: return 64;
             case EFormat::CityTwoShores: return 58;
             case EFormat::CityGlacier: return 56;
@@ -1173,7 +1174,41 @@ namespace MedievalVillage::Layout
                 return {P, P.Y >= 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, R * 1.68f / static_cast<float>(GridSide(Count) - 1), S.bRealisticHouseScale), P.Y >= 0.0f ? 1 : 0};
             }
             case EFormat::CityConcentric:
-                return RingPlot(S, Index, Count, S.DistrictCount > 0 ? S.DistrictCount : 3, 0.68f, 0.92f);
+            {
+                // Five bands instead of the three outer ones: three fill
+                // the core the cross axes and the innermost ring street
+                // leave open, two take the slots between the wall-street
+                // pairs outside. Centers keep the 2070-deep footprint's
+                // solver gap off every ring road, wall and the plaza, the
+                // arc pitch holds the 2240 front apart, and each ring
+                // phases itself so the four cross axes land in a gap.
+                static const float RingRadii[] = {0.185f, 0.30f, 0.415f, 0.68f, 0.878f};
+                static const int RingCum[] = {10, 26, 48, 84, 131};
+                const int Bands = S.DistrictCount > 0 ? S.DistrictCount : 3;
+                int Ring = 0;
+                while (Ring < 4 && Index >= (Count * RingCum[Ring]) / 131) ++Ring;
+                const int RingStart = Ring > 0 ? (Count * RingCum[Ring - 1]) / 131 : 0;
+                const int RingCount = (Count * RingCum[Ring]) / 131 - RingStart;
+                const float Radius = S.Radius * RingRadii[Ring];
+                const float Step = 360.0f / static_cast<float>(RingCount);
+                float Phase = 0.0f;
+                int BestWorst = -1;
+                for (int Q = 0; Q < 8; ++Q)
+                {
+                    const float Candidate = Step * (static_cast<float>(Q) / 8.0f);
+                    int Worst = 1 << 30;
+                    for (int Axis = 0; Axis < 4; ++Axis)
+                    {
+                        const float Rel = std::fmod(static_cast<float>(Axis) * 90.0f - Candidate + 720.0f, Step);
+                        const int Gap = static_cast<int>(std::min(Rel, Step - Rel) * 1000.0f);
+                        if (Gap < Worst) Worst = Gap;
+                    }
+                    if (Worst > BestWorst) { BestWorst = Worst; Phase = Candidate; }
+                }
+                const float Angle = Phase + Step * static_cast<float>(Index - RingStart);
+                const int District = ClampInt(static_cast<int>((RingRadii[Ring] - 0.30f) / 0.70f * static_cast<float>(Bands)), 0, Bands - 1);
+                return {Polar(Radius, Angle), Angle + 180.0f, FitScale(S.HouseScale, 2.0f * Pi * Radius / static_cast<float>(RingCount), S.bRealisticHouseScale), District};
+            }
             case EFormat::CityShrineRing:
                 return RingPlot(S, Index, Count, Count > 40 ? 2 : 1, 0.76f, 0.92f);
             case EFormat::CityRadial:
