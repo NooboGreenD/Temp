@@ -1173,7 +1173,11 @@ namespace MedievalVillage::Layout
             case EFormat::CityCrossingDyuker:
             {
                 FVector3 P = GridAt(Index, Count, R);
-                P.Y = 0.15f * R + P.Y * 0.65f;
+                // The river band tops out at -0.345 R, so the squashed grid has to
+                // start high enough that its southern row keeps the footprint (and
+                // the capped jitter) north of the water line and inside the wall.
+                // The street lattice shares the same offset (see OffsetY below).
+                P.Y = 0.34f * R + P.Y * 0.65f;
                 return {P, P.Y >= 0.0f ? -90.0f : 90.0f, FitScale(S.HouseScale, R * 1.68f / static_cast<float>(GridSide(Count) - 1), S.bRealisticHouseScale), P.Y >= 0.0f ? 1 : 0};
             }
             case EFormat::CityConcentric:
@@ -1896,7 +1900,7 @@ namespace MedievalVillage::Layout
                 const bool bBoiling = Format == EFormat::TownLowlandsBoiling;
                 const bool bCrossing = Format == EFormat::CityCrossingDyuker;
                 float OffsetX = bFactory ? 0.25f * R : 0.0f;
-                const float OffsetY = bFactory ? -0.35f * R : (bCrossing ? 0.15f * R : 0.0f);
+                const float OffsetY = bFactory ? -0.35f * R : (bCrossing ? 0.34f * R : 0.0f);
                 const bool bPump = Format == EFormat::VillageMarshPump;
                 const float FactorX = bFactory ? 0.82f : (bBoiling ? 0.88f : 1.0f);
                 const float FactorY = bFactory ? 0.85f : (bBoiling ? 0.85f : (bCrossing ? 0.65f : 1.0f));
@@ -2084,7 +2088,9 @@ namespace MedievalVillage::Layout
             else if (Format == EFormat::CityTwoShores)
             {
                 Segment(ERole::Water, {0.0f, -0.95f * R, 2.0f}, {0.0f, 0.95f * R, 2.0f}, R * 0.28f, 8.0f);
-                for (int Index = -1; Index <= 1; ++Index) Segment(ERole::Bridge, {-0.72f * R, static_cast<float>(Index) * R * 0.43f, 35.0f}, {0.72f * R, static_cast<float>(Index) * R * 0.43f, 35.0f}, W, 35.0f);
+                // The spans stop short of the shore housing: the bands only have
+                // to read as crossings, and the outer slots sit past 0.42 R.
+                for (int Index = -1; Index <= 1; ++Index) Segment(ERole::Bridge, {-0.40f * R, static_cast<float>(Index) * R * 0.43f, 35.0f}, {0.40f * R, static_cast<float>(Index) * R * 0.43f, 35.0f}, W, 35.0f);
             }
             else if (Format == EFormat::CityGlacier)
             {

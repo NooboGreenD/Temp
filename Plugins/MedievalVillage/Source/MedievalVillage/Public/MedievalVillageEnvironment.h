@@ -349,6 +349,68 @@ namespace MedievalVillage::Layout
         const bool bDistricts = DistrictPlacement(S);
         if (!S.bAlignHousesToStreets && !HasStreets(S) && !HasStream(S) && !S.bHistoricalLayout) return;
         const std::vector<FRoadGeometry> Roads = CollectRoads(S, Items);
+        // Bridge decks carry the carriageway over water and stay as off-limits to
+        // houses as the street itself; water surfaces are a separate field so the
+        // marsh carve-out (stilted houses standing in the swamp) can exempt them.
+        std::vector<FRoadGeometry> Decks, Waters;
+        for (const FItem& Item : Items)
+        {
+            FVector3 A, B;
+            if (Item.Role == ERole::Bridge)
+            {
+                if (ItemSegment(Item, A, B)) Decks.push_back({A, B, ItemWidth(Item), false});
+            }
+            else if (Item.Role == ERole::Water)
+            {
+                if (ItemSegment(Item, A, B)) Waters.push_back({A, B, ItemWidth(Item), false});
+                else Waters.push_back({Item.Location, Item.Location, std::max(Item.Scale.X, Item.Scale.Y) * 100.0f, false});
+            }
+            else if (Item.Role == ERole::Lake)
+            {
+                Waters.push_back({Item.Location, Item.Location, std::max(Item.Scale.X, Item.Scale.Y) * 100.0f, false});
+            }
+        }
+        std::vector<FRoadGeometry> AllRoads = Roads;
+        AllRoads.insert(AllRoads.end(), Decks.begin(), Decks.end());
+        const auto SegmentPenetration = [&](const std::vector<FRoadGeometry>& Geoms, const FItem& House, FVector3* AwayFrom) -> float
+        {
+            float Worst = 0.0f;
+            const auto Dot2 = [](const FVector3& X, const FVector3& Y) { return X.X * Y.X + X.Y * Y.Y; };
+            for (const FRoadGeometry& Road : Geoms)
+            {
+                const FClosest Closest = ClosestSegment(House.HouseAnchor, Road.A, Road.B);
+                const FVector3 ToRoad = Subtract(Closest.Point, House.HouseAnchor);
+                const float Length = std::hypot(ToRoad.X, ToRoad.Y);
+                if (Length < 0.001f)
+                {
+                    if (AwayFrom) *AwayFrom = FVector3{1.0f, 0.0f, 0.0f};
+                    return Road.Width * 0.5f + std::max(HouseFront(House), HouseSide(House)) * 0.5f + 1.0f;
+                }
+                const FVector3 Unit{ToRoad.X / Length, ToRoad.Y / Length, 0.0f};
+                const FVector3 U = Polar(1.0f, House.Yaw), V{-U.Y, U.X, 0.0f};
+                const float Half = HouseFront(House) * 0.5f * std::abs(Dot2(Unit, U)) + HouseSide(House) * 0.5f * std::abs(Dot2(Unit, V));
+                const float Penetration = Road.Width * 0.5f + Half - Closest.Distance;
+                if (Penetration > Worst)
+                {
+                    Worst = Penetration;
+                    if (AwayFrom) *AwayFrom = Unit;
+                }
+            }
+            return Worst;
+        };
+        const auto WaterPenetration = [&](const FItem& House, FVector3* AwayFrom) -> float
+        {
+            return SegmentPenetration(Waters, House, AwayFrom);
+        };
+        // A candidate may not turn a dry house wet nor push a wet one deeper.
+        const auto WaterWorse = [&](const FItem& From, const FVector3& To)
+        {
+            FItem Test = From;
+            Test.HouseAnchor = To;
+            const float New = WaterPenetration(Test, nullptr);
+            if (New <= 0.01f) return false;
+            return New + 0.01f >= WaterPenetration(From, nullptr);
+        };
         std::vector<FItem> HistoricalItems, Obstacles;
         for (const FItem& Item : Items)
         {
@@ -474,7 +536,7 @@ namespace MedievalVillage::Layout
                         FVector3 Candidate = Add(Road.Closest.Point, {Normal.X * Side * Setback + Road.Closest.Direction.X * Along, Normal.Y * Side * Setback + Road.Closest.Direction.Y * Along, 0.0f});
                         Candidate.Z = Original.Z;
                         const float Yaw = Degrees(std::atan2(-Normal.Y * Side, -Normal.X * Side));
-                        if (Distance2D(Candidate, Original) > Reach + Spacing || !DistrictMatches(Primary, Candidate) || Blocked(Candidate, Clearance) || Occupied(P, Primary, Candidate, Yaw)) continue;
+                        if (Distance2D(Candidate, Original) > Reach + Spacing || !DistrictMatches(Primary, Candidate) || Blocked(Candidate, Clearance) || Occupied(P, Primary, Candidate, Yaw) || WaterWorse(Primary, Candidate)) continue;
                         const float Score = Distance2D(Candidate, Original) + static_cast<float>(SideIndex) * 20.0f + std::abs(Along) * 0.05f;
                         if (Score < BestScore)
                         {
@@ -502,7 +564,7 @@ namespace MedievalVillage::Layout
                         {
                             const FVector3 Offset = Polar(Distance, BaseAngle + 90.0f + static_cast<float>(AngleIndex) * 22.5f);
                             const FVector3 Candidate{Original.X + Offset.X, Original.Y + Offset.Y, Original.Z};
-                            if (!DistrictMatches(Primary, Candidate) || Blocked(Candidate, Clearance) || Occupied(P, Primary, Candidate, Primary.Yaw)) continue;
+                            if (!DistrictMatches(Primary, Candidate) || Blocked(Candidate, Clearance) || Occupied(P, Primary, Candidate, Primary.Yaw) || WaterWorse(Primary, Candidate)) continue;
                             const float Score = Distance2D(Candidate, Original);
                             if (Score < BestScore) { BestScore = Score; Best = Candidate; }
                         }
@@ -695,6 +757,7 @@ namespace MedievalVillage::Layout
                         FVector3 Candidate = Add(House.HouseAnchor, {Direction.X * Distance, Direction.Y * Distance, 0.0f});
                         if (Distance2D(Candidate, Bases[P].HouseAnchor) > MaxMove || !DistrictMatches(House, Candidate) || SeparationBlocked(House, Candidate)) continue;
                         FItem Test = House; Test.HouseAnchor = Candidate;
+                        if (WaterWorse(House, Candidate)) continue;
                         const float Score = Conflict(Test, P);
                         if (Score > BestScore + 0.01f) continue;
                         float Cost = Distance2D(Candidate, Bases[P].HouseAnchor) + Distance * 0.01f;
@@ -725,6 +788,7 @@ namespace MedievalVillage::Layout
                     const FVector3 Candidate = Add(House.HouseAnchor, {Direction.X * Distance, Direction.Y * Distance, 0.0f});
                     if (Distance2D(Candidate, Bases[P].HouseAnchor) > MaxMove || !DistrictMatches(House, Candidate) || SeparationBlocked(House, Candidate)) continue;
                     FItem Test = House; Test.HouseAnchor = Candidate;
+                    if (WaterWorse(House, Candidate)) continue;
                     for (std::size_t Q : Nearby(Test, P))
                     {
                         if (std::find(Contacts.begin(), Contacts.end(), Q) != Contacts.end() || Conflict(Anchors[Q], Q) > 0.0f) continue;
@@ -749,6 +813,7 @@ namespace MedievalVillage::Layout
                             const FVector3 Helper = Add(Anchors[Q].HouseAnchor, {HelperDirection.X * HelperDistance, HelperDirection.Y * HelperDistance, 0.0f});
                             if (Distance2D(Helper, Bases[Q].HouseAnchor) > MaxMove || !DistrictMatches(Anchors[Q], Helper) || SeparationBlocked(Anchors[Q], Helper)) continue;
                             FItem HelperHouse = Anchors[Q]; HelperHouse.HouseAnchor = Helper;
+                            if (WaterWorse(Anchors[Q], Helper)) continue;
                             if (HouseSeparation(Test, HelperHouse) < Gap || ConflictWith(HelperHouse, Q, P, Test) > 0.01f) continue;
                             const float NewScore = ConflictWith(Test, P, Q, HelperHouse);
                             if (NewScore >= OriginalScore - 0.01f) continue;
@@ -772,29 +837,7 @@ namespace MedievalVillage::Layout
         // the road rather than re-snapped onto a frontage.
         const auto RoadPenetration = [&](const FItem& House, FVector3* AwayFrom) -> float
         {
-            float Worst = 0.0f;
-            const auto Dot2 = [](const FVector3& X, const FVector3& Y) { return X.X * Y.X + X.Y * Y.Y; };
-            for (const FRoadGeometry& Road : Roads)
-            {
-                const FClosest Closest = ClosestSegment(House.HouseAnchor, Road.A, Road.B);
-                const FVector3 ToRoad = Subtract(Closest.Point, House.HouseAnchor);
-                const float Length = std::hypot(ToRoad.X, ToRoad.Y);
-                if (Length < 0.001f)
-                {
-                    if (AwayFrom) *AwayFrom = FVector3{1.0f, 0.0f, 0.0f};
-                    return Road.Width * 0.5f + std::max(HouseFront(House), HouseSide(House)) * 0.5f + 1.0f;
-                }
-                const FVector3 Unit{ToRoad.X / Length, ToRoad.Y / Length, 0.0f};
-                const FVector3 U = Polar(1.0f, House.Yaw), V{-U.Y, U.X, 0.0f};
-                const float Half = HouseFront(House) * 0.5f * std::abs(Dot2(Unit, U)) + HouseSide(House) * 0.5f * std::abs(Dot2(Unit, V));
-                const float Penetration = Road.Width * 0.5f + Half - Closest.Distance;
-                if (Penetration > Worst)
-                {
-                    Worst = Penetration;
-                    if (AwayFrom) *AwayFrom = Unit;
-                }
-            }
-            return Worst;
+            return SegmentPenetration(AllRoads, House, AwayFrom);
         };
         for (int PushPass = 0; PushPass < 3; ++PushPass)
         {
@@ -833,7 +876,72 @@ namespace MedievalVillage::Layout
                         if (Distance2D(Candidate, Bases[P].HouseAnchor) > MaxMove || !DistrictMatches(House, Candidate) || SeparationBlocked(House, Candidate, true)) continue;
                         FItem Test = House;
                         Test.HouseAnchor = Candidate;
+                        if (WaterWorse(House, Candidate)) continue;
                         if (RoadPenetration(Test, nullptr) > 0.0f) continue;
+                        if (Conflict(Test, P) > OriginalScore + 0.01f) continue;
+                        const float Cost = Distance2D(Candidate, Bases[P].HouseAnchor);
+                        if (Cost < BestCost) { Best = Candidate; BestCost = Cost; }
+                    }
+                    if (BestCost < std::numeric_limits<float>::max()) break;
+                }
+                if (BestCost < std::numeric_limits<float>::max())
+                {
+                    Place(P, Best);
+                    bPushed = true;
+                }
+            }
+            if (!bPushed) break;
+        }
+
+        // A house that still touches a bridge deck, or (without stilt support) a
+        // water surface, is stepped off it with the same gated push. Stilted marsh
+        // houses keep their swamp carve-out: only the walkable deck must clear.
+        std::vector<int> StiltHouses;
+        for (const FItem& Item : Items)
+            if (Item.Role == ERole::Stilt && Item.HouseIndex >= 0 && std::find(StiltHouses.begin(), StiltHouses.end(), Item.HouseIndex) == StiltHouses.end()) StiltHouses.push_back(Item.HouseIndex);
+        for (int PushPass = 0; PushPass < 3; ++PushPass)
+        {
+            bool bPushed = false;
+            for (std::size_t P = 0; P < Anchors.size(); ++P)
+            {
+                const FItem House = Anchors[P];
+                const bool bSupported = std::find(StiltHouses.begin(), StiltHouses.end(), House.HouseIndex) != StiltHouses.end();
+                FVector3 AwayDeck{0.0f, 0.0f, 0.0f}, AwayWater{0.0f, 0.0f, 0.0f};
+                const float Deck = SegmentPenetration(Decks, House, &AwayDeck);
+                const float Water = bSupported ? 0.0f : WaterPenetration(House, &AwayWater);
+                const float Penetration = std::max(Deck, Water);
+                if (Penetration <= 0.0f) continue;
+                const FVector3& Away = Water > Deck ? AwayWater : AwayDeck;
+                const float OriginalScore = Conflict(House, P);
+                std::vector<FVector3> Directions;
+                const auto AddDirection = [&](const FVector3& D)
+                {
+                    const float Length = std::hypot(D.X, D.Y);
+                    if (Length < 0.001f) return;
+                    const FVector3 Unit{D.X / Length, D.Y / Length, 0.0f};
+                    for (const FVector3& Existing : Directions) if (std::abs(Existing.X * Unit.X + Existing.Y * Unit.Y) > 0.9995f) return;
+                    Directions.push_back(Unit);
+                    Directions.push_back({-Unit.X, -Unit.Y, 0.0f});
+                };
+                AddDirection(Away);
+                AddDirection({-Away.Y, Away.X, 0.0f});
+                AddDirection({Away.X - Away.Y, Away.Y + Away.X, 0.0f});
+                for (int Angle = 0; Angle < 180; Angle += 45) AddDirection(Polar(1.0f, static_cast<float>(Angle)));
+                const float Distances[] = {1.0f, 50.0f, 75.0f, 100.0f, 150.0f, 200.0f, 350.0f, 500.0f, 700.0f, 900.0f, 1200.0f, 1600.0f, 2100.0f, 2700.0f, 3400.0f};
+                FVector3 Best = House.HouseAnchor;
+                float BestCost = std::numeric_limits<float>::max();
+                for (const FVector3& Direction : Directions)
+                {
+                    for (float Extra : Distances)
+                    {
+                        const float Distance = Penetration + Extra;
+                        if (Distance > MaxMove) break;
+                        const FVector3 Candidate = Add(House.HouseAnchor, {Direction.X * Distance, Direction.Y * Distance, 0.0f});
+                        if (Distance2D(Candidate, Bases[P].HouseAnchor) > MaxMove || !DistrictMatches(House, Candidate) || SeparationBlocked(House, Candidate, true)) continue;
+                        FItem Test = House;
+                        Test.HouseAnchor = Candidate;
+                        if (SegmentPenetration(AllRoads, Test, nullptr) > 0.0f) continue;
+                        if (!bSupported && WaterPenetration(Test, nullptr) > 0.0f) continue;
                         if (Conflict(Test, P) > OriginalScore + 0.01f) continue;
                         const float Cost = Distance2D(Candidate, Bases[P].HouseAnchor);
                         if (Cost < BestCost) { Best = Candidate; BestCost = Cost; }
