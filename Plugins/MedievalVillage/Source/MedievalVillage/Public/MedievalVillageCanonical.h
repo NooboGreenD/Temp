@@ -312,7 +312,9 @@ namespace MedievalVillage::Layout
             {
                 Item(ERole::Lake, {0.0f, 0.0f, 2.0f}, {R * 0.96f / 100.0f, R * 0.96f / 100.0f, 0.08f});
                 Item(ERole::Island, {0.0f, 0.0f, 18.0f}, {R * 0.32f / 100.0f, R * 0.32f / 100.0f, 0.36f});
-                Segment(ERole::Bridge, {-0.88f * R, 0.0f, 35.0f}, {0.0f, 0.0f, 35.0f}, W, 30.0f);
+                // The west causeway stops short of the outer ring slot at 0.90 R:
+                // a span to 0.88 R runs under that footprint on jittered seeds.
+                Segment(ERole::Bridge, {-0.80f * R, 0.0f, 35.0f}, {0.0f, 0.0f, 35.0f}, W, 30.0f);
                 if (F == EFormat::TownKapishcheCamps) Segment(ERole::Bridge, {0.0f, 0.88f * R, 35.0f}, {0.0f, 0.0f, 35.0f}, W, 30.0f);
             }
             if (S.bCityLandmarks)
@@ -341,7 +343,9 @@ namespace MedievalVillage::Layout
             if (S.bRoads) Ring(ERole::Road, R * 0.70f, 28, W, 10.0f, 3.0f, 0.82f);
             if (S.bWater)
             {
-                Segment(ERole::Water, {-0.90f * R, -0.83f * R, 2.0f}, {0.90f * R, -0.83f * R, 2.0f}, R * 0.22f, 8.0f);
+                // The 0.78 R house ring bottoms out at -0.858 R with its yawed
+                // footprint, so the swamp top has to stay south of that line.
+                Segment(ERole::Water, {-0.90f * R, -0.98f * R, 2.0f}, {0.90f * R, -0.98f * R, 2.0f}, R * 0.22f, 8.0f);
                 Segment(ERole::Dock, {0.65f * R, -0.70f * R, 25.0f}, {0.65f * R, -0.95f * R, 25.0f}, W * 0.75f, 25.0f);
             }
             Field({-0.78f * R, 0.65f * R, 2.0f}, R * 0.30f, R * 0.20f);
@@ -497,7 +501,10 @@ namespace MedievalVillage::Layout
             Chapel({-0.32f * R, 0.30f * R});
             if (S.bCityLandmarks) Item(ERole::Civic, {0.0f, R * 0.29f, 180.0f}, {4.0f, 3.0f, 3.6f});
             Station({0.0f, -0.92f * R, 0.0f}); Platform({0.0f, -0.92f * R + 115.0f, 30.0f}, R * 0.70f);
-            if (S.bWater) { Segment(ERole::Water, {0.65f * R, -0.95f * R, 2.0f}, {0.95f * R, -0.55f * R, 2.0f}, R * 0.18f, 8.0f); Segment(ERole::Bridge, {0.60f * R, -0.75f * R, 35.0f}, {0.95f * R, -0.75f * R, 35.0f}, W, 30.0f); }
+            // The channel runs a perpendicular 0.21 R outside the grid corner so
+            // the south-east plots (footprint plus capped jitter) stay dry; the
+            // bridge follows it to the reach beyond the houses and the wall line.
+            if (S.bWater) { Segment(ERole::Water, {0.9125f * R, -1.1469f * R, 2.0f}, {1.2125f * R, -0.7469f * R, 2.0f}, R * 0.18f, 8.0f); Segment(ERole::Bridge, {1.107f * R, -0.7615f * R, 35.0f}, {1.228f * R, -0.8523f * R, 35.0f}, W, 30.0f); }
             Roots({0.82f * R, -0.82f * R, 8.0f}, 4, R * 0.12f);
         }
         else if (F == EFormat::CityGovernorateFactory)
