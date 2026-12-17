@@ -240,11 +240,13 @@ namespace
         const FVector Origin(Actor.GetActorLocation().X - Covered * 0.5f, Actor.GetActorLocation().Y - Covered * 0.5f, Actor.GetActorLocation().Z);
         ALandscape* Landscape = World->SpawnActor<ALandscape>(ALandscape::StaticClass(), FTransform(FRotator::ZeroRotator, Origin), FActorSpawnParameters());
         if (!Landscape) { Transaction.Cancel(); return nullptr; }
-        // Edit layers stay enabled so Apply Landscape Deformation can write its own layer.
-        Landscape->bCanHaveLayersContent = true;
+        // Edit layers stay enabled so Apply Landscape Deformation can write its own
+        // layer; 5.7 dropped the bCanHaveLayersContent switch, every landscape has them.
         Landscape->LandscapeMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/MedievalVillage/Materials/M_VillageGround.M_VillageGround"));
         Landscape->SetActorLabel(FString::Printf(TEXT("%s Base Landscape"), *Actor.GetActorLabel()));
-        Landscape->Import(FGuid::NewGuid(), 0, 0, SizeX - 1, SizeY - 1, 1, Section, HeightDataPerLayers, nullptr, MaterialLayerDataPerLayers, ELandscapeImportAlphamapType::Additive);
+        // Import's edit-layer view lost its default argument: an empty view is what
+        // the New Landscape editor button passes and it creates the default layer.
+        Landscape->Import(FGuid::NewGuid(), 0, 0, SizeX - 1, SizeY - 1, 1, Section, HeightDataPerLayers, nullptr, MaterialLayerDataPerLayers, ELandscapeImportAlphamapType::Additive, TArrayView<const FLandscapeLayer>());
         Landscape->StaticLightingLOD = FMath::DivideAndRoundUp(FMath::CeilLogTwo((SizeX * SizeY) / (2048 * 2048) + 1), static_cast<uint32>(2));
         if (ULandscapeInfo* Info = Landscape->GetLandscapeInfo()) Info->UpdateLayerInfoMap(Landscape);
         Landscape->RegisterAllComponents();
