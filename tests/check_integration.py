@@ -275,12 +275,15 @@ def main():
         contents = read(doc)
         for name, _ in pairs:
             check(f"`{name}`" in contents, f"format missing from documentation: {name}")
-    tracked = subprocess.check_output(["git", "ls-files", "--", "*.png"], cwd=ROOT, text=True).splitlines()
-    check(len(tracked) == 10, "expected 10 tracked PNG references")
+    tracked = subprocess.check_output(
+        ["git", "-c", "core.quotepath=false", "ls-files", "--", "*.png"], cwd=ROOT, text=True
+    ).splitlines()
+    # 10 cradle continuity references plus the 2 Ref test map previews.
+    check(len(tracked) == 12, "expected 12 tracked PNG references")
     for path in tracked:
         original = subprocess.check_output(["git", "show", f"HEAD:{path}"], cwd=ROOT)
         check((ROOT / path).read_bytes() == original, f"original PNG changed: {path}")
-    print("Integration contract: 41 formats, 122 parameters, 53 optional meshes, 68 generated meshes, 15 materials, 10 unchanged PNGs; OK")
+    print("Integration contract: 41 formats, 122 parameters, 53 optional meshes, 68 generated meshes, 15 materials, 12 unchanged PNGs; OK")
 
 
 if __name__ == "__main__":

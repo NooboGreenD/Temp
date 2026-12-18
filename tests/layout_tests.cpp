@@ -139,7 +139,7 @@ namespace
         {L::EFormat::TownMarket, "TownMarket", 80, 2, 2},
         {L::EFormat::TownIndustrial, "TownIndustrial", 80, 2, 2},
         {L::EFormat::CityGrid, "CityGrid", 160, 4, 3},
-        {L::EFormat::CityRadial, "CityRadial", 104, 8, 3},
+        {L::EFormat::CityRadial, "CityRadial", 128, 8, 3},
         {L::EFormat::CityConcentric, "CityConcentric", 140, 3, 3},
         {L::EFormat::CityCanal, "CityCanal", 64, 4, 3},
         {L::EFormat::CityIslands, "CityIslands", 96, 4, 3},

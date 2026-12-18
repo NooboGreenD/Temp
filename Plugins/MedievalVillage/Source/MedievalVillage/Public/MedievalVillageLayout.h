@@ -299,7 +299,7 @@ namespace MedievalVillage::Layout
             case EFormat::CityGrid: return 160;
             case EFormat::CityCrossingDyuker: return 96;
             case EFormat::CityGovernorateFactory: return 112;
-            case EFormat::CityRadial: return 104;
+            case EFormat::CityRadial: return 128;
             case EFormat::CityOkoCathedral: return 80;
             case EFormat::CityConcentric: return 140;
             case EFormat::CityIslands: case EFormat::CityTerraces: return 96;
@@ -1516,13 +1516,13 @@ namespace MedievalVillage::Layout
                 // district comes off the final angle so DistrictFor agrees.
                 static const float BandLo[] = {0.260f, 0.518f, 0.845f};
                 static const float BandHi[] = {0.357f, 0.675f, 0.955f};
-                // Default spacing; the high end of the count range gets a
-                // denser T-grid (the solver-grade pitch the old layout used
-                // at 160) so the pool still covers the count in-city.
+                // Solver-green spacing holds to the full pool (153 sites);
+                // past it the dense T-grid keeps 153-160 in-city as best
+                // effort, matching the old layout's high-count strain.
                 static const int BandPosDefault[] = {3, 6, 4};
                 static const int BandPosDense[] = {3, 8, 5};
                 static const int BandRows[] = {1, 2, 2};
-                const int* BandPos = Count > 128 ? BandPosDense : BandPosDefault;
+                const int* BandPos = Count > 152 ? BandPosDense : BandPosDefault;
                 const int Spokes = S.DistrictCount > 0 ? ClampInt(S.DistrictCount, 1, 8) : 8;
                 const auto Ways = CityRadialWaterways(S.Radius);
                 const float HalfW = 1120.0f, HalfD = 1170.0f;
