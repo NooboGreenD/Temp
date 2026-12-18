@@ -584,6 +584,125 @@ namespace MedievalVillage::Layout
             Station({0.0f, -1.04f * R, 0.0f}); Platform({0.0f, -1.04f * R + 115.0f, 30.0f}, R * 0.55f);
             Roots({0.0f, 0.0f, 8.0f}, 8, R * 0.38f);
         }
+        else if (F == EFormat::CityRadial)
+        {
+            // River and two canals with quay banks, a bridge over every road
+            // crossing, then the five reference landmark zones: citadel,
+            // palace park, arena, fountain square and the harbour quays.
+            const int Spokes = ClampInt(S.DistrictCount > 0 ? S.DistrictCount : 6, 1, 8);
+            const std::vector<FRadialWay> Ways = S.bWater ? CityRadialWaterways(R) : std::vector<FRadialWay>{};
+            if (S.bWater)
+            {
+                const float QuayWidth = std::max(30.0f, R * 0.0021f);
+                for (const FRadialWay& Way : Ways)
+                {
+                    for (size_t Index = 1; Index < Way.Pts.size(); ++Index)
+                    {
+                        const FVector3& A = Way.Pts[Index - 1];
+                        const FVector3& B = Way.Pts[Index];
+                        Segment(ERole::Water, A, B, Way.HalfWidth * 2.0f, 8.0f);
+                        const float DX = B.X - A.X, DY = B.Y - A.Y;
+                        const float Len = std::sqrt(DX * DX + DY * DY);
+                        if (Len < 1.0f) continue;
+                        const float Offset = Way.HalfWidth + R * 0.0011f;
+                        const float NX = -DY / Len * Offset;
+                        const float NY = DX / Len * Offset;
+                        Segment(ERole::CanalBank, {A.X + NX, A.Y + NY, 4.0f}, {B.X + NX, B.Y + NY, 4.0f}, QuayWidth, 15.0f);
+                        Segment(ERole::CanalBank, {A.X - NX, A.Y - NY, 4.0f}, {B.X - NX, B.Y - NY, 4.0f}, QuayWidth, 15.0f);
+                    }
+                }
+                const auto Roads = CityRadialRoads(R, W, Spokes);
+                std::vector<FRadialSpan> Dry, Bridges;
+                SplitCityRadialRoads(Roads, Ways, R, Dry, Bridges);
+                for (const FRadialSpan& Bridge : Bridges)
+                    Segment(ERole::Bridge, Bridge.A, Bridge.B, Bridge.Width, 30.0f);
+            }
+            if (S.bCityLandmarks)
+            {
+                // Citadel: a walled precinct with a cathedral and gold spire.
+                const FVector3 Citadel{-0.16f * R, 0.60f * R, 0.0f};
+                const float CitadelR = 0.135f * R;
+                if (S.bCityWalls)
+                {
+                    Arc(ERole::CityWall, CitadelR, 98.0f, 262.0f, 20, 70.0f, 400.0f, 200.0f);
+                    Arc(ERole::CityWall, CitadelR, 278.0f, 442.0f, 20, 70.0f, 400.0f, 200.0f);
+                    if (S.bTower)
+                        for (int Index = 0; Index < 10; ++Index)
+                        {
+                            const float Angle = 36.0f * static_cast<float>(Index) + 18.0f;
+                            if (std::abs(std::remainder(Angle - 90.0f, 360.0f)) < 14.0f || std::abs(std::remainder(Angle - 270.0f, 360.0f)) < 14.0f) continue;
+                            Item(ERole::CityTower, Add(Citadel, Polar(CitadelR, Angle, 275.0f)), {3.0f, 3.0f, 4.8f});
+                        }
+                }
+                Item(ERole::Chapel, Add(Citadel, {0.0f, 0.0f, 140.0f}), {4.6f, 4.6f, 6.2f}, 0.0f, 180.0f);
+                Whole(ERole::Spire, Add(Citadel, {0.0f, 0.0f, 600.0f}), {320.0f, 320.0f, 7000.0f}, S.bSpireWhole);
+                Item(ERole::Civic, Add(Citadel, Polar(0.060f * R, 40.0f)), {3.0f, 2.2f, 2.6f}, 0.0f, 40.0f);
+                Item(ERole::Civic, Add(Citadel, Polar(0.060f * R, 140.0f)), {3.0f, 2.2f, 2.6f}, 0.0f, 140.0f);
+                // Palace park: meadow, manor and a grove.
+                const FVector3 Palace{0.38f * R, 0.46f * R, 0.0f};
+                Field(Palace, 0.26f * R, 0.18f * R, 50.0f);
+                Item(ERole::Civic, Add(Palace, Polar(0.055f * R, 20.0f)), {6.5f, 3.5f, 3.4f}, 0.0f, 50.0f);
+                if (S.bTrees)
+                    for (int Index = 0; Index < 14; ++Index)
+                    {
+                        const float Scale = 0.85f + Unit(S.Seed, 6100 + Index) * 0.5f;
+                        const FVector3 Tree = Add(Palace, Polar(R * (0.030f + 0.100f * Unit(S.Seed, 6300 + Index)), Unit(S.Seed, 6200 + Index) * 360.0f));
+                        if (S.bTreeWhole) Item(ERole::Tree, Tree, {Scale, Scale, Scale}, 0.0f, Unit(S.Seed, 6400 + Index) * 360.0f);
+                        else
+                        {
+                            Item(ERole::Trunk, Add(Tree, {0.0f, 0.0f, 140.0f * Scale}), {0.55f * Scale, 0.55f * Scale, 2.8f * Scale});
+                            Item(ERole::Canopy, Add(Tree, {0.0f, 0.0f, 350.0f * Scale}), {2.8f * Scale, 2.8f * Scale, 4.4f * Scale});
+                            Item(ERole::Canopy, Add(Tree, {0.0f, 0.0f, 460.0f * Scale}), {2.15f * Scale, 2.15f * Scale, 3.3f * Scale});
+                        }
+                    }
+                // Arena: concentric rings around the sand.
+                const FVector3 Arena{0.31f * R, -0.09f * R, 0.0f};
+                Item(ERole::Plaza, Add(Arena, {0.0f, 0.0f, 4.0f}), {0.0529f * R / 100.0f, 0.0529f * R / 100.0f, 0.12f});
+                Item(ERole::Plaza, Add(Arena, {0.0f, 0.0f, 6.0f}), {0.030f * R / 100.0f, 0.030f * R / 100.0f, 0.12f});
+                if (S.bCityWalls) Ring(ERole::CityWall, 0.046f * R, 24, 70.0f, 300.0f, 150.0f);
+                if (S.bTower)
+                    for (int Index = 0; Index < 12; ++Index)
+                        Item(ERole::CityTower, Add(Arena, Polar(0.038f * R, 30.0f * static_cast<float>(Index), 240.0f)), {2.0f, 2.0f, 3.2f});
+                Item(ERole::Civic, Add(Arena, Polar(0.046f * R, 0.0f)), {3.0f, 2.0f, 2.6f}, 0.0f, 0.0f);
+                Item(ERole::Civic, Add(Arena, Polar(0.046f * R, 180.0f)), {3.0f, 2.0f, 2.6f}, 0.0f, 180.0f);
+                // Fountain square.
+                const FVector3 Square{0.12f * R, -0.42f * R, 0.0f};
+                Item(ERole::Plaza, Add(Square, {0.0f, 0.0f, 4.0f}), {0.034f * R / 100.0f, 0.034f * R / 100.0f, 0.12f});
+                Item(ERole::Fountain, Add(Square, {0.0f, 0.0f, 20.0f}), {1.6f, 1.6f, 2.2f});
+                if (S.bDetails)
+                    for (int Index = 0; Index < 10; ++Index)
+                        Item(ERole::Bollard, Add(Square, Polar(0.030f * R, 36.0f * static_cast<float>(Index))), {0.4f, 0.4f, 0.9f});
+                // Harbour on the south-east canal: warehouses, quay cranes,
+                // moored masts and dock strips; it dries out with the water.
+                if (S.bWater)
+                {
+                    const FVector3 Harbor{0.46f * R, -0.62f * R, 0.0f};
+                    const float CanalAngle = -56.0f;
+                    const float Half = R * 0.0125f * 0.5f;
+                    for (int Index = 0; Index < 4; ++Index)
+                    {
+                        const float Along = (static_cast<float>(Index) - 1.5f) * 0.045f * R;
+                        const FVector3 P = Add(Harbor, Add(Polar(Along, CanalAngle), Polar(Half + R * 0.020f, CanalAngle + 90.0f)));
+                        Item(ERole::Civic, Add(P, {0.0f, 0.0f, 160.0f}), {3.2f, 2.2f, 2.4f}, 0.0f, CanalAngle);
+                    }
+                    for (int Index = 0; Index < 3; ++Index)
+                    {
+                        const float Along = (static_cast<float>(Index) - 1.0f) * 0.050f * R;
+                        const FVector3 OnQuay = Add(Harbor, Add(Polar(Along, CanalAngle), Polar(-Half - R * 0.008f, CanalAngle + 90.0f)));
+                        Whole(ERole::Crane, OnQuay, {120.0f, 120.0f, 850.0f}, S.bCraneWhole, CanalAngle);
+                        const FVector3 MastP = Add(Harbor, Add(Polar(Along + 0.018f * R, CanalAngle), Polar(-Half - R * 0.016f, CanalAngle + 90.0f)));
+                        Whole(ERole::Mast, MastP, {65.0f, 65.0f, 800.0f}, S.bMastWhole);
+                    }
+                    for (int Index = 0; Index < 3; ++Index)
+                    {
+                        const float Along0 = (static_cast<float>(Index) - 1.5f) * 0.050f * R;
+                        const FVector3 D0 = Add(Harbor, Add(Polar(Along0, CanalAngle), Polar(-Half - R * 0.004f, CanalAngle + 90.0f)));
+                        const FVector3 D1 = Add(Harbor, Add(Polar(Along0 + 0.040f * R, CanalAngle), Polar(-Half - R * 0.004f, CanalAngle + 90.0f)));
+                        Segment(ERole::Dock, Add(D0, {0.0f, 0.0f, 25.0f}), Add(D1, {0.0f, 0.0f, 25.0f}), W * 0.65f, 25.0f);
+                    }
+                }
+            }
+        }
         else if (F == EFormat::CityCapital)
         {
             if (S.bCityLandmarks && (!S.bLandmarkWhole || S.bSpireWhole)) Whole(ERole::Spire, {0.0f, 0.0f, 0.0f}, {420.0f, 420.0f, 12000.0f}, S.bSpireWhole);

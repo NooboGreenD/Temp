@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 // This header deliberately depends only on the C++ standard library. It is the
@@ -412,7 +413,7 @@ namespace MedievalVillage::Layout
             Format == EFormat::CityShrineRing || Format == EFormat::CityOkoCathedral || Format == EFormat::CityCrossingDyuker ||
             Format == EFormat::TownCrossingFerry || Format == EFormat::CityGovernorateFactory || Format == EFormat::VillageMarshPump ||
             Format == EFormat::TownDunesCaravan || Format == EFormat::TownLowlandsBoiling || Format == EFormat::TownBaronyCove ||
-            Format == EFormat::TownGovernorate || Format == EFormat::CityTwoShores || Format == EFormat::CityGlacier || Format == EFormat::CityIslands || Format == EFormat::CityCapitalVertical || IsLargeCityFormat(Format);
+            Format == EFormat::TownGovernorate || Format == EFormat::CityTwoShores || Format == EFormat::CityGlacier || Format == EFormat::CityIslands || Format == EFormat::CityCapitalVertical || Format == EFormat::CityRadial || IsLargeCityFormat(Format);
     }
 
     inline bool HasWell(EFormat Format)
@@ -847,6 +848,290 @@ namespace MedievalVillage::Layout
         return {Center, Angle - 90.0f * Side, FitScale(S.HouseScale, S.Radius * (Outer - Inner) / static_cast<float>(Slots), S.bRealisticHouseScale), Spoke};
     }
 
+    // ---- CityRadial reference geometry (fractions of R) --------------------
+    // Ring streets, the river/canal network, landmark zones and the zone
+    // density table are shared by the road emitter (BuildSettlement), the
+    // plot solver (PlotFor), the wall builder and the canonical feature pass
+    // so every layer agrees on one set of constants.
+    inline const std::array<float, 4>& CityRadialRingRadii()
+    {
+        // Four ring streets: the delta ring, the inner boulevard couple in
+        // the first band gap and the outer boulevard in the second. The
+        // reference's 0.19/0.24 pair squeezes the inner band's escape room,
+        // 0.58 sits inside a plot band and the outer 0.955 ring would clip
+        // the outer band - the wall at 1.02 R takes that role instead.
+        static const std::array<float, 4> Radii = {0.130f, 0.425f, 0.450f, 0.765f};
+        return Radii;
+    }
+
+    struct FRadialWay
+    {
+        std::vector<FVector3> Pts;
+        float HalfWidth = 0.0f;
+    };
+
+    inline std::vector<FRadialWay> CityRadialWaterways(float R)
+    {
+        std::vector<FRadialWay> Ways;
+        const auto Add = [&Ways, R](std::initializer_list<std::pair<float, float>> Norm, float WidthFrac)
+        {
+            FRadialWay Way;
+            Way.HalfWidth = R * WidthFrac * 0.5f;
+            Way.Pts.reserve(Norm.size());
+            for (const auto& N : Norm) Way.Pts.push_back({N.first * R, N.second * R, 2.0f});
+            Ways.push_back(std::move(Way));
+        };
+        Add({{-0.86f, 1.02f}, {-0.74f, 0.82f}, {-0.60f, 0.62f}, {-0.46f, 0.42f}, {-0.33f, 0.24f}, {-0.19f, 0.10f}, {-0.04f, 0.01f}, {0.02f, -0.20f}, {0.04f, -0.46f}, {0.05f, -0.74f}, {0.06f, -1.06f}}, 0.02125f);
+        Add({{-0.02f, 0.01f}, {0.16f, 0.03f}, {0.36f, 0.04f}, {0.58f, 0.05f}, {0.80f, 0.07f}, {1.06f, 0.09f}}, 0.015625f);
+        Add({{0.03f, -0.26f}, {0.20f, -0.40f}, {0.38f, -0.56f}, {0.56f, -0.76f}, {0.68f, -1.04f}}, 0.0125f);
+        return Ways;
+    }
+
+    inline float DistanceToWay(const FVector3& P, const FRadialWay& Way)
+    {
+        float Best = std::numeric_limits<float>::max();
+        for (size_t Index = 1; Index < Way.Pts.size(); ++Index)
+        {
+            const FVector3& A = Way.Pts[Index - 1];
+            const FVector3& B = Way.Pts[Index];
+            const float DX = B.X - A.X, DY = B.Y - A.Y;
+            const float Len2 = DX * DX + DY * DY;
+            float T = Len2 > 1.0f ? ((P.X - A.X) * DX + (P.Y - A.Y) * DY) / Len2 : 0.0f;
+            T = T < 0.0f ? 0.0f : (T > 1.0f ? 1.0f : T);
+            const float Ex = A.X + DX * T - P.X, Ey = A.Y + DY * T - P.Y;
+            Best = std::min(Best, std::sqrt(Ex * Ex + Ey * Ey));
+        }
+        return Best;
+    }
+
+    inline bool NearCityRadialWater(const FVector3& P, const std::vector<FRadialWay>& Ways, float Margin)
+    {
+        for (const FRadialWay& Way : Ways)
+            if (DistanceToWay(P, Way) < Way.HalfWidth + Margin) return true;
+        return false;
+    }
+
+    struct FRadialZone
+    {
+        float X, Y, Radius;
+    };
+
+    inline const std::array<FRadialZone, 5>& CityRadialZones()
+    {
+        static const std::array<FRadialZone, 5> Zones = {{{-0.16f, 0.60f, 0.135f}, {0.38f, 0.46f, 0.150f}, {0.31f, -0.09f, 0.046f}, {0.12f, -0.42f, 0.034f}, {0.46f, -0.62f, 0.070f}}};
+        return Zones;
+    }
+
+    inline bool InCityRadialZone(const FVector3& P, float R, float Pad)
+    {
+        for (const FRadialZone& Zone : CityRadialZones())
+        {
+            const float DX = P.X - Zone.X * R, DY = P.Y - Zone.Y * R;
+            if (std::sqrt(DX * DX + DY * DY) < Zone.Radius * R + Pad) return true;
+        }
+        return false;
+    }
+
+    // Lot-size density character of the six reference districts, keyed by the
+    // absolute angle of the avenue they hang off (reference lots 6200/5000/
+    // 3900/5600/6800/5400 uu normalised against the 5483 mean).
+    inline float CityRadialZoneFactor(float Angle)
+    {
+        float A = Angle;
+        while (A < 0.0f) A += 360.0f;
+        while (A >= 360.0f) A -= 360.0f;
+        if (A >= 330.0f || A < 25.0f) return 0.99f;   // Новый град
+        if (A < 80.0f) return 1.13f;                  // Парк-Двор
+        if (A < 150.0f) return 0.91f;                 // Верхний
+        if (A < 215.0f) return 0.71f;                 // Старый град
+        if (A < 285.0f) return 1.02f;                 // Ремесленный
+        return 1.24f;                                 // Гавань
+    }
+
+    struct FRadialRoadPath
+    {
+        std::vector<FVector3> Pts;
+        float Width = 0.0f;
+        bool bClosed = false;
+    };
+
+    inline std::vector<FRadialRoadPath> CityRadialRoads(float R, float W, int Spokes)
+    {
+        std::vector<FRadialRoadPath> Roads;
+        const auto& Rings = CityRadialRingRadii();
+        const float Outer = 0.955f;
+        for (size_t Index = 0; Index < Rings.size(); ++Index)
+        {
+            FRadialRoadPath Ring_;
+            Ring_.Width = W;
+            Ring_.bClosed = true;
+            for (int Step = 0; Step < 48; ++Step)
+                Ring_.Pts.push_back(Polar(R * Rings[Index], 360.0f * static_cast<float>(Step) / 48.0f, 3.0f));
+            Roads.push_back(std::move(Ring_));
+        }
+        for (int Index = 0; Index < Spokes; ++Index)
+        {
+            const float Angle = 360.0f * static_cast<float>(Index) / static_cast<float>(Spokes);
+            FRadialRoadPath Spoke_;
+            Spoke_.Width = W * 1.15f;
+            Spoke_.Pts = {Polar(R * Rings[0] * 0.92f, Angle, 3.0f), Polar(R * Outer, Angle, 3.0f)};
+            Roads.push_back(std::move(Spoke_));
+            // No sector lanes: between eight avenue rows a lane would sit
+            // inside the escape corridor the solver uses to unwrap a pinch,
+            // and the second lateral row of the outer bands takes the room
+            // instead.
+        }
+        return Roads;
+    }
+
+    struct FRadialSpan
+    {
+        FVector3 A, B;
+        float Width = 0.0f;
+        // The walked points of the span: a dry ring arc must be emitted as
+        // its polyline, never as one straight chord across the bands.
+        std::vector<FVector3> Pts;
+    };
+
+    // Walks every road path in short steps and splits it into dry spans and
+    // water crossings: a crossing becomes a bridge of its own, exactly like
+    // the reference generator's lay_road water-skip, and bridges closer than
+    // 0.04 R to each other collapse into one crossing.
+    inline void SplitCityRadialRoads(const std::vector<FRadialRoadPath>& Roads, const std::vector<FRadialWay>& Ways, float R,
+        std::vector<FRadialSpan>& DryOut, std::vector<FRadialSpan>& BridgeOut)
+    {
+        const float Step = std::max(60.0f, R * 0.015f);
+        const float Dedupe = R * 0.04f;
+        for (const FRadialRoadPath& Path : Roads)
+        {
+            const size_t Count = Path.Pts.size();
+            if (Count < 2) continue;
+            const size_t Edges = Path.bClosed ? Count : Count - 1;
+            bool bInDry = false;
+            bool bInWet = false;
+            FVector3 DryStart{}, DryEnd{};
+            std::vector<FVector3> DryPts;
+            for (size_t Edge = 0; Edge < Edges; ++Edge)
+            {
+                const FVector3& A = Path.Pts[Edge];
+                const FVector3& B = Path.Pts[(Edge + 1) % Count];
+                const float DX = B.X - A.X, DY = B.Y - A.Y;
+                const float Len = std::sqrt(DX * DX + DY * DY);
+                if (Len < 1.0f) continue;
+                const int Sub = std::max(1, static_cast<int>(Len / Step));
+                for (int S = 0; S < Sub; ++S)
+                {
+                    const float T1 = static_cast<float>(S + 1) / static_cast<float>(Sub);
+                    const float T0 = static_cast<float>(S) / static_cast<float>(Sub);
+                    const FVector3 P0{A.X + DX * T0, A.Y + DY * T0, A.Z};
+                    const FVector3 P1{A.X + DX * T1, A.Y + DY * T1, A.Z};
+                    const FVector3 Mid{(P0.X + P1.X) * 0.5f, (P0.Y + P1.Y) * 0.5f, A.Z};
+                    bool bWet = false;
+                    float WetHalf = 0.0f;
+                    for (const FRadialWay& Way : Ways)
+                    {
+                        if (DistanceToWay(Mid, Way) < Way.HalfWidth + Path.Width * 0.25f)
+                        {
+                            bWet = true;
+                            WetHalf = Way.HalfWidth;
+                            break;
+                        }
+                    }
+                    if (!bWet)
+                    {
+                        if (bInWet) bInWet = false;
+                        if (!bInDry) { bInDry = true; DryStart = P0; DryPts.clear(); DryPts.push_back(P0); }
+                        DryEnd = P1;
+                        DryPts.push_back(P1);
+                    }
+                    else
+                    {
+                        if (bInDry)
+                        {
+                            bInDry = false;
+                            const float DryLen = std::sqrt((DryEnd.X - DryStart.X) * (DryEnd.X - DryStart.X) + (DryEnd.Y - DryStart.Y) * (DryEnd.Y - DryStart.Y));
+                            if (DryLen >= 1.0f)
+                            {
+                                DryOut.push_back({DryStart, DryEnd, Path.Width, DryPts});
+                            }
+                        }
+                        if (!bInWet)
+                        {
+                            bInWet = true;
+                            const float BridgeLen = std::min(std::max(WetHalf * 2.3f + R * 0.02f, R * 0.03f), R * 0.12f);
+                            const FVector3 Dir{DX / Len, DY / Len, 0.0f};
+                            const FVector3 Center = Mid;
+                            bool bDuplicate = false;
+                            for (const FRadialSpan& Existing : BridgeOut)
+                            {
+                                const float MX = (Existing.A.X + Existing.B.X) * 0.5f - Center.X;
+                                const float MY = (Existing.A.Y + Existing.B.Y) * 0.5f - Center.Y;
+                                if (std::sqrt(MX * MX + MY * MY) < Dedupe) { bDuplicate = true; break; }
+                            }
+                            if (!bDuplicate)
+                            {
+                                const FVector3 A2{Center.X - Dir.X * BridgeLen * 0.5f, Center.Y - Dir.Y * BridgeLen * 0.5f, 35.0f};
+                                const FVector3 B2{Center.X + Dir.X * BridgeLen * 0.5f, Center.Y + Dir.Y * BridgeLen * 0.5f, 35.0f};
+                                BridgeOut.push_back({A2, B2, Path.Width * 1.08f, {}});
+                            }
+                        }
+                    }
+                }
+            }
+            if (bInDry)
+            {
+                const float DryLen = std::sqrt((DryEnd.X - DryStart.X) * (DryEnd.X - DryStart.X) + (DryEnd.Y - DryStart.Y) * (DryEnd.Y - DryStart.Y));
+                if (DryLen >= 1.0f)
+                {
+                    DryOut.push_back({DryStart, DryEnd, Path.Width, DryPts});
+                }
+            }
+        }
+    }
+
+    // Points where the water network pierces the city wall, with the outward
+    // normal of the waterway: the wall builder flanks each with gate towers.
+    struct FRadialWallCrossing
+    {
+        FVector3 Point;
+        FVector3 Normal;
+        float HalfWidth;
+    };
+
+    inline std::vector<FRadialWallCrossing> CityRadialWallCrossings(float WallR, const std::vector<FRadialWay>& Ways)
+    {
+        std::vector<FRadialWallCrossing> Crossings;
+        for (const FRadialWay& Way : Ways)
+        {
+            for (size_t Index = 1; Index < Way.Pts.size(); ++Index)
+            {
+                const FVector3& A = Way.Pts[Index - 1];
+                const FVector3& B = Way.Pts[Index];
+                const float DX = B.X - A.X, DY = B.Y - A.Y;
+                const float FX = A.X, FY = A.Y;
+                const float AA = DX * DX + DY * DY;
+                if (AA < 1.0f) continue;
+                const float BB = 2.0f * (FX * DX + FY * DY);
+                const float CC = FX * FX + FY * FY - WallR * WallR;
+                const float Disc = BB * BB - 4.0f * AA * CC;
+                if (Disc < 0.0f) continue;
+                const float SqrtD = std::sqrt(Disc);
+                for (float T : {(-BB - SqrtD) / (2.0f * AA), (-BB + SqrtD) / (2.0f * AA)})
+                {
+                    if (T < 0.0f || T > 1.0f) continue;
+                    const FVector3 P{FX + DX * T, FY + DY * T, 0.0f};
+                    const float Len = std::sqrt(DX * DX + DY * DY);
+                    FRadialWallCrossing Crossing;
+                    Crossing.Point = P;
+                    Crossing.Normal = {-DY / Len, DX / Len, 0.0f};
+                    Crossing.HalfWidth = Way.HalfWidth;
+                    Crossings.push_back(Crossing);
+                }
+            }
+        }
+        return Crossings;
+    }
+
     inline int VillageLinearRows(EFormat Format, int Count)
     {
         if (Format == EFormat::VillageStation) return Count > 12 ? 4 : 2;
@@ -1220,33 +1505,119 @@ namespace MedievalVillage::Layout
                 return RingPlot(S, Index, Count, Count > 40 ? 2 : 1, 0.76f, 0.92f);
             case EFormat::CityRadial:
             {
-                // Zipper rows down the eight avenues, split piecewise so
-                // no plot lands in a ring-street band: two rows out to
-                // the first street, five between the streets, three from
-                // the outer street to the wall. The lateral offset floors
-                // at 0.065 R so inner rows clear the avenue itself and
-                // the road-push pass never nudges them into a neighbour.
+                // Zipper rows down the avenues inside the three street cells.
+                // Each cell holds one radial row per side; the two outer
+                // cells also get a second lateral row (the angular room only
+                // opens up out there), which multiplies the slot pool without
+                // touching the solver pitch. Slots are dealt round-robin
+                // across the cells so all three fill evenly, rejected sites
+                // (river, canals, landmark zones - tested with the real
+                // footprint corners) simply do not consume a slot, and the
+                // district comes off the final angle so DistrictFor agrees.
                 static const float BandLo[] = {0.260f, 0.518f, 0.845f};
                 static const float BandHi[] = {0.357f, 0.675f, 0.955f};
-                static const float BandW[] = {0.097f, 0.157f, 0.110f};
-                const float TotalW = 0.364f;
+                // Default spacing; the high end of the count range gets a
+                // denser T-grid (the solver-grade pitch the old layout used
+                // at 160) so the pool still covers the count in-city.
+                static const int BandPosDefault[] = {3, 6, 4};
+                static const int BandPosDense[] = {3, 8, 5};
+                static const int BandRows[] = {1, 2, 2};
+                const int* BandPos = Count > 128 ? BandPosDense : BandPosDefault;
                 const int Spokes = S.DistrictCount > 0 ? ClampInt(S.DistrictCount, 1, 8) : 8;
-                const int Slots = (Count + Spokes - 1) / Spokes;
-                const int Spoke = Index % Spokes;
-                const int Slot = Index / Spokes;
-                int Alloc[3];
-                int Assigned = 0;
-                for (int B = 0; B < 3; ++B) { Alloc[B] = static_cast<int>(Slots * BandW[B] / TotalW + 0.5f); Assigned += Alloc[B]; }
-                for (int B = 0; Assigned < Slots; B = (B + 1) % 3) { ++Alloc[B]; ++Assigned; }
-                for (int B = 0; Assigned > Slots; B = (B + 1) % 3) if (Alloc[B] > 0) { --Alloc[B]; --Assigned; }
-                int Band = 0, InBand = Slot;
-                while (Band < 2 && InBand >= Alloc[Band]) { InBand -= Alloc[Band]; ++Band; }
-                const float T = Alloc[Band] > 1 ? static_cast<float>(InBand) / static_cast<float>(Alloc[Band] - 1) : 0.5f;
-                const float Radius = S.Radius * (BandLo[Band] + (BandHi[Band] - BandLo[Band]) * T);
-                const float Angle = 360.0f * static_cast<float>(Spoke) / static_cast<float>(Spokes);
-                const float Side = Slot % 2 ? 1.0f : -1.0f;
-                const FVector3 Center = Add(Polar(Radius, Angle), Polar(std::max(Radius * 0.17f, 0.065f * S.Radius), Angle + 90.0f * Side));
-                return {Center, Angle - 90.0f * Side, FitScale(S.HouseScale, BandW[Band] * S.Radius / static_cast<float>(std::max(Alloc[Band], 1)), S.bRealisticHouseScale), Spoke};
+                const auto Ways = CityRadialWaterways(S.Radius);
+                const float HalfW = 1120.0f, HalfD = 1170.0f;
+                // Positions are per (cell, spoke): each avenue carries its own
+                // zipper sequence of rows and sides.
+                std::vector<std::vector<int>> Filled(3, std::vector<int>(Spokes, 0));
+                const int Capacity[3] = {BandPos[0] * BandRows[0], BandPos[1] * BandRows[1], BandPos[2] * BandRows[2]};
+                const auto BuildCandidate = [&](int Band, int Spoke, FPlot& Out) -> bool
+                {
+                    const int Occ = Filled[Band][Spoke];
+                    const int Row = Occ / BandPos[Band];
+                    const int Pos = Occ % BandPos[Band];
+                    if (Row >= BandRows[Band]) return false;
+                    const float BandWidth = BandHi[Band] - BandLo[Band];
+                    const float T = BandPos[Band] > 1 ? static_cast<float>(Pos) / static_cast<float>(BandPos[Band] - 1) : 0.5f;
+                    const float Radius = S.Radius * (BandLo[Band] + BandWidth * T);
+                    const float Angle = 360.0f * static_cast<float>(Spoke) / static_cast<float>(Spokes);
+                    const float Lateral = std::max(Radius * 0.17f, 0.065f * S.Radius) + (Row > 0 ? 2490.0f : 0.0f);
+                    const float Side = Occ % 2 ? 1.0f : -1.0f;
+                    const FVector3 Center = Add(Polar(Radius, Angle), Polar(Lateral, Angle + 90.0f * Side));
+                    float AngleDeg = Degrees(std::atan2(Center.Y, Center.X));
+                    if (AngleDeg < 0.0f) AngleDeg += 360.0f;
+                    const int District = ClampInt(static_cast<int>(AngleDeg / 360.0f * static_cast<float>(Spokes)), 0, Spokes - 1);
+                    Out = {Center, Angle - 90.0f * Side, FitScale(S.HouseScale, BandWidth * S.Radius / static_cast<float>(BandPos[Band]), S.bRealisticHouseScale), District};
+                    return true;
+                };
+                const auto SiteOk = [&](const FPlot& Plot) -> bool
+                {
+                    const float YawRad = Plot.Yaw * 3.14159265f / 180.0f;
+                    const float FX = std::cos(YawRad), FY = std::sin(YawRad);
+                    const float CX = -FY * HalfD, CY = FX * HalfD;
+                    const FVector3 Corners[5] = {
+                        Plot.Center,
+                        Add(Plot.Center, {FX * HalfW + CX, FY * HalfW + CY, 0.0f}),
+                        Add(Plot.Center, {FX * HalfW - CX, FY * HalfW - CY, 0.0f}),
+                        Add(Plot.Center, {-FX * HalfW + CX, -FY * HalfW + CY, 0.0f}),
+                        Add(Plot.Center, {-FX * HalfW - CX, -FY * HalfW - CY, 0.0f})};
+                    for (const FVector3& Corner : Corners)
+                    {
+                        for (const FRadialWay& Way : Ways)
+                            if (DistanceToWay(Corner, Way) < Way.HalfWidth + 120.0f) return false;
+                        for (const FRadialZone& Zone : CityRadialZones())
+                        {
+                            const float DX = Corner.X - Zone.X * S.Radius, DY = Corner.Y - Zone.Y * S.Radius;
+                            if (std::sqrt(DX * DX + DY * DY) < Zone.Radius * S.Radius + 120.0f) return false;
+                        }
+                    }
+                    return true;
+                };
+                std::vector<FPlot> Pool;
+                Pool.reserve(Count + 32);
+                const int TotalSlots = Capacity[0] + Capacity[1] + Capacity[2];
+                int SlotFill[3] = {0, 0, 0};
+                for (int Slot = 0; Slot < TotalSlots && static_cast<int>(Pool.size()) < Count; ++Slot)
+                {
+                    // Weighted round-robin: pick the cell furthest behind its
+                    // capacity so all three bands fill evenly.
+                    int Band = 0;
+                    for (int B = 1; B < 3; ++B)
+                        if (SlotFill[B] * Capacity[Band] < SlotFill[Band] * Capacity[B]) Band = B;
+                    ++SlotFill[Band];
+                    for (int Spoke = 0; Spoke < Spokes && static_cast<int>(Pool.size()) < Count; ++Spoke)
+                    {
+                        FPlot Candidate;
+                        if (!BuildCandidate(Band, Spoke, Candidate)) continue;
+                        // A burned slot still advances the zipper: otherwise a
+                        // permanently bad site (mid-river) would wedge that
+                        // avenue's sequence forever and starve the pool.
+                        if (!SiteOk(Candidate)) { ++Filled[Band][Spoke]; continue; }
+                        ++Filled[Band][Spoke];
+                        Pool.push_back(Candidate);
+                    }
+                }
+                if (Index < static_cast<int>(Pool.size())) return Pool[Index];
+                // The verified range keeps the pool ahead of the count; past
+                // it, step a raw slot outward instead of duplicating a
+                // neighbour and let the escape passes clean up the grazing.
+                FPlot Raw;
+                {
+                    const int Band = (Index / Spokes) % 3;
+                    const int Spoke = Index % Spokes;
+                    Filled[Band][Spoke] = 0;
+                    if (BuildCandidate(Band, Spoke, Raw))
+                    {
+                        const float Rad = std::sqrt(Raw.Center.X * Raw.Center.X + Raw.Center.Y * Raw.Center.Y);
+                        if (Rad > 1.0f)
+                        {
+                            const float Push = 3500.0f * static_cast<float>(Index - static_cast<int>(Pool.size()) + 1);
+                            Raw.Center.X += Raw.Center.X / Rad * Push;
+                            Raw.Center.Y += Raw.Center.Y / Rad * Push;
+                        }
+                        return Raw;
+                    }
+                }
+                return Pool.empty() ? FPlot{} : Pool.back();
             }
             case EFormat::CityCapital:
             {
@@ -1933,12 +2304,36 @@ namespace MedievalVillage::Layout
             else if (bRadial)
             {
                 const int Spokes = S.DistrictCount > 0 ? ClampInt(S.DistrictCount, 1, 8) : 8;
-                for (int Index = 0; Index < Spokes; ++Index) Segment(ERole::Road, {0.0f, 0.0f, 3.0f}, Polar(R * 0.96f, 360.0f * static_cast<float>(Index) / static_cast<float>(Spokes), 3.0f), W, 10.0f);
-                // CityCapital's radial slots run uniformly from 0.15 R with no
-                // band gap at 0.45 R, so only the outer ring street fits there.
-                if (Format != EFormat::CityCapital) Ring(ERole::Road, R * 0.45f, 32, W * 0.80f, 10.0f, 3.0f);
-                Ring(ERole::Road, R * 0.78f, 40, W * 0.80f, 10.0f, 3.0f);
-                EmitItem(ERole::Plaza, {0.0f, 0.0f, 6.0f}, {R * 0.15f / 100.0f, R * 0.15f / 100.0f, 0.12f});
+                if (Format == EFormat::CityRadial)
+                {
+                    // Reference-style ring-radial lattice: six ring streets,
+                    // gate-aligned avenues from the inner ring out to the
+                    // wall ring and two sector lanes per cell. The centre
+                    // stays an open river delta (no plaza), and every span
+                    // that touches water is dropped here so the canonical
+                    // pass can replace it with a bridge.
+                    const std::vector<FRadialWay> Ways = S.bWater ? CityRadialWaterways(R) : std::vector<FRadialWay>{};
+                    const auto Roads = CityRadialRoads(R, W, Spokes);
+                    std::vector<FRadialSpan> Dry, Bridges;
+                    SplitCityRadialRoads(Roads, Ways, R, Dry, Bridges);
+                    for (const FRadialSpan& Span : Dry)
+                    {
+                        if (Span.Pts.size() >= 2)
+                            for (size_t P = 1; P < Span.Pts.size(); ++P)
+                                Segment(ERole::Road, Span.Pts[P - 1], Span.Pts[P], Span.Width, 10.0f);
+                        else
+                            Segment(ERole::Road, Span.A, Span.B, Span.Width, 10.0f);
+                    }
+                }
+                else
+                {
+                    for (int Index = 0; Index < Spokes; ++Index) Segment(ERole::Road, {0.0f, 0.0f, 3.0f}, Polar(R * 0.96f, 360.0f * static_cast<float>(Index) / static_cast<float>(Spokes), 3.0f), W, 10.0f);
+                    // CityCapital's radial slots run uniformly from 0.15 R with no
+                    // band gap at 0.45 R, so only the outer ring street fits there.
+                    if (Format != EFormat::CityCapital) Ring(ERole::Road, R * 0.45f, 32, W * 0.80f, 10.0f, 3.0f);
+                    Ring(ERole::Road, R * 0.78f, 40, W * 0.80f, 10.0f, 3.0f);
+                    EmitItem(ERole::Plaza, {0.0f, 0.0f, 6.0f}, {R * 0.15f / 100.0f, R * 0.15f / 100.0f, 0.12f});
+                }
             }
             else if (bRing)
             {
@@ -2189,7 +2584,63 @@ namespace MedievalVillage::Layout
 
         if (S.bCityWalls && HasGenericWalls(Format))
         {
-            if (Format == EFormat::TownFort)
+            if (Format == EFormat::CityRadial)
+            {
+                // One wall ring at 1.02 R with a gate on every avenue angle:
+                // openings flanked by towers, ring towers on the stretches
+                // between, a gate plaza tucked inside each opening, and a
+                // tower pair wherever the river or a canal pierces the wall.
+                const int Spokes = ClampInt(S.DistrictCount > 0 ? S.DistrictCount : 6, 1, 8);
+                const float WallR = R * 1.02f;
+                const int Segments = 72;
+                const float GapHalf = 4.0f;
+                const auto NearGate = [&](float Angle)
+                {
+                    for (int Gate = 0; Gate < Spokes; ++Gate)
+                    {
+                        const float GateAngle = 360.0f * static_cast<float>(Gate) / static_cast<float>(Spokes);
+                        if (std::abs(std::remainder(Angle - GateAngle, 360.0f)) < GapHalf + 1.2f) return true;
+                    }
+                    return false;
+                };
+                for (int Index = 0; Index < Segments; ++Index)
+                {
+                    const float A0 = 360.0f * static_cast<float>(Index) / static_cast<float>(Segments);
+                    const float A1 = 360.0f * static_cast<float>(Index + 1) / static_cast<float>(Segments);
+                    if (NearGate((A0 + A1) * 0.5f)) continue;
+                    Segment(ERole::CityWall, Polar(WallR, A0, 200.0f), Polar(WallR, A1, 200.0f), 70.0f, 400.0f);
+                }
+                for (int Gate = 0; Gate < Spokes; ++Gate)
+                {
+                    const float Angle = 360.0f * static_cast<float>(Gate) / static_cast<float>(Spokes);
+                    EmitItem(ERole::CityGate, Polar(WallR, Angle, 225.0f), {3.2f, 0.9f, 4.5f}, 0.0f, Angle + 90.0f);
+                    if (S.bTower)
+                    {
+                        EmitItem(ERole::CityTower, Add(Polar(WallR, Angle - GapHalf - 1.0f), {0.0f, 0.0f, 275.0f}), {3.5f, 3.5f, 5.5f});
+                        EmitItem(ERole::CityTower, Add(Polar(WallR, Angle + GapHalf + 1.0f), {0.0f, 0.0f, 275.0f}), {3.5f, 3.5f, 5.5f});
+                    }
+                    EmitItem(ERole::Plaza, Polar(WallR - R * 0.0375f, Angle, 4.0f), {R * 0.0325f / 100.0f, R * 0.0325f / 100.0f, 0.12f});
+                }
+                if (S.bTower)
+                {
+                    for (int Index = 0; Index < 18; ++Index)
+                    {
+                        const float Angle = 20.0f * static_cast<float>(Index) + 10.0f;
+                        if (NearGate(Angle)) continue;
+                        EmitItem(ERole::CityTower, Add(Polar(WallR, Angle), {0.0f, 0.0f, 275.0f}), {3.0f, 3.0f, 4.8f});
+                    }
+                    if (S.bWater)
+                    {
+                        for (const FRadialWallCrossing& Crossing : CityRadialWallCrossings(WallR, CityRadialWaterways(R)))
+                        {
+                            const float Offset = Crossing.HalfWidth + R * 0.0056f;
+                            EmitItem(ERole::CityTower, Add(Crossing.Point, {Crossing.Normal.X * Offset, Crossing.Normal.Y * Offset, 275.0f}), {3.5f, 3.5f, 5.5f});
+                            EmitItem(ERole::CityTower, Add(Crossing.Point, {-Crossing.Normal.X * Offset, -Crossing.Normal.Y * Offset, 275.0f}), {3.5f, 3.5f, 5.5f});
+                        }
+                    }
+                }
+            }
+            else if (Format == EFormat::TownFort)
             {
                 const float A = R * 0.95f;
                 const FVector3 Corners[] = {{-A, -A, 0.0f}, {A, -A, 0.0f}, {A, A, 0.0f}, {-A, A, 0.0f}};
